@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>台球学院 · 黑八走位教学</title>
+<link rel="stylesheet" href="css/style.css?v=1797264132">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">🎱 台球学院 <span class="sub">黑八走位教学</span></div>
+  <nav class="tabs">
+    <button data-nav="lessons" class="active">教学课程</button>
+    <button data-nav="free">自由练习</button>
+    <button data-nav="ai">人机对战</button>
+  </nav>
+  <div class="top-right">
+    <div class="seg" id="assist-seg" title="瞄准辅助等级">
+      <button data-assist="full">完整预测</button><button data-assist="basic">基础辅助</button><button data-assist="none">无辅助</button>
+    </div>
+    <button id="btn-sound" class="icon-btn" title="声音">🔊</button>
+    <button id="btn-settings" class="icon-btn" title="设置">⚙</button>
+  </div>
+</header>
+<main>
+  <section id="stage">
+    <canvas id="table"></canvas>
+    <div id="hud-top" class="hud hud-top"></div>
+    <div id="hud-bottom" class="hud hud-bottom"></div>
+    <div id="viewbar" class="viewbar">
+      <div class="seg" id="view-seg" title="视角"><button data-view="3d">立体</button><button data-view="top">俯视</button></div>
+      <button class="icon-btn sm" data-cam="reset" title="复位视角">⟲</button>
+      <button class="icon-btn sm" data-cam="in" title="放大">＋</button>
+      <button class="icon-btn sm" data-cam="out" title="缩小">－</button>
+      <span class="vb-sep"></span>
+      <span class="vb-label">速度</span>
+      <div class="seg" id="speed-seg" title="击球时的播放速度：慢速看得清白球轨迹">
+        <button data-speed="1">1×</button><button data-speed="0.5">0.5×</button><button data-speed="0.25">0.25×</button>
+      </div>
+      <label class="vb-check" title="显示白球实际走过的路线"><input type="checkbox" id="chk-trail" checked>轨迹</label>
+    </div>
+    <div id="toast" class="toast"></div>
+  </section>
+  <aside id="panel">
+    <div id="panel-body" class="panel-body"></div>
+    <div id="controls" class="controls hidden"></div>
+  </aside>
+</main>
+<div id="modal" class="modal hidden"></div>
+
+<script src="js/util.js?v=1797264132"></script>
+<script src="js/config.js?v=1797264132"></script>
+<script src="js/table.js?v=1797264132"></script>
+<script src="js/physics.js?v=1797264132"></script>
+<script src="js/assist.js?v=1797264132"></script>
+<script src="js/rules8.js?v=1797264132"></script>
+<script src="js/ai.js?v=1797264132"></script>
+<script src="js/shot.js?v=1797264132"></script>
+<script src="js/camera.js?v=1797264132"></script>
+<script src="js/render.js?v=1797264132"></script>
+<script src="js/audio.js?v=1797264132"></script>
+<script src="js/lessons.js?v=1797264132"></script>
+<script src="js/ui.js?v=1797264132"></script>
+<script src="js/main.js?v=1797264132"></script>
+</body>
+</html>
