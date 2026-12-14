@@ -3,6 +3,16 @@
   const BA = g.BA = g.BA || {};
   const T = BA.Table, P = BA.CONFIG.physics, U = BA.Util;
 
+  // 球心速度与底部球面的相对滑动速度分别判断，避免把逆旋误标为回拉。
+  function phase(b) {
+    if (b.z > 0.0003) return '腾空';
+    if (b.speed < 0.001) return '旋转';
+    const slip = b.slip(T.R);
+    if (Math.hypot(slip.x,slip.y) < 1e-4) return '滚动';
+    const top = T.R*(b.wy*b.vx-b.wx*b.vy)/b.speed;
+    return top < -0.02 ? '下旋' : top > b.speed+0.02 ? '上旋' : '滑动';
+  }
+
   class ShotTracker {
     constructor(world, meta) {
       this.world = world;
@@ -23,6 +33,30 @@
       this.cushions = 0;                  // 总碰库次数
       this.maxHit = 0;
       this.cuePath = [];
+      this.objectPath = [];
+      this.dir = dir;
+      this.cueRail = false;
+      this.motion = { cue: '', object: '', slid: false, initial: '', drewBack: false };
+    }
+    // 按物理步长记录阶段，短暂滑动也不会因为手机掉帧而丢失。
+    sampleMotion() {
+      const m = this.motion, c = this.world.cue(), ob = this.world.ball(this.firstHit);
+      if (c && c.active && c.moving()) {
+        const d = this.dir;
+        if (this.firstHit != null && d && !this.cueRail && this.meta.spin && this.meta.spin.b < 0 &&
+            c.vx*d.x + c.vy*d.y < -0.01) m.drewBack = true;
+        m.cue = m.drewBack && !this.cueRail ? '回拉' : phase(c);
+        if (!m.initial && m.cue !== '腾空') m.initial = m.cue;
+      }
+      if (ob && ob.active && ob.moving()) {
+        m.object = phase(ob);
+        if (m.object === '滑动') m.slid = true;
+      }
+    }
+    samplePaths() {
+      const c = this.world.cue(), ob = this.world.ball(this.firstHit);
+      if (c && c.active) this.cuePath.push([c.x,c.y]);
+      if (ob && ob.active && ob.moving()) this.objectPath.push([ob.x,ob.y]);
     }
     onEvent(e) {
       if (e.type === 'hit') {
@@ -32,16 +66,19 @@
           this.cut = e.cut;
           this.contactIndex = this.cuePath.length;
           const ob = this.world.ball(this.firstHit);
+          if (ob && this.world.visual) this.objectPath.push([ob.x,ob.y]);
           this.objStart = ob ? { x: ob.x, y: ob.y } : null;     // 被撞球的起始位置（用来判断是不是力量不够）
           const c = this.world.cue();
           this.contact = { x: c.x, y: c.y };
         }
       } else if (e.type === 'cushion') {
         this.cushions++;
+        if (e.id === 0) this.cueRail = true;
         if (e.id === this.firstHit && this.firstHit !== null && !this.firstBallPocketed) this.objCushion = true;
         if (e.id === 0 && this.firstHit === null) this.cueCushionBefore++;
         else if (e.id !== 0) { (this.objCushionIds = this.objCushionIds || new Set()).add(e.id); }
       } else if (e.type === 'pocket') {
+        if (this.world.visual && e.id === this.firstHit) this.objectPath.push([e.x,e.y]);
         if (e.id === 0) { this.cuePocketed = true; this.cuePocket = e.pocket; }
         else {
           this.pocketed.push({ id: e.id, pocket: e.pocket });
@@ -66,7 +103,7 @@
         power: this.meta.power, spin: this.meta.spin, elev: this.meta.elev || 0,
         objCushionIds: this.objCushionIds ? [...this.objCushionIds] : [],     // 碰过库的目标球（开球判定用）
         cut: this.cut,
-        cuePath: this.cuePath, contactIndex: this.contactIndex
+        cuePath: this.cuePath, contactIndex: this.contactIndex, objectPath: this.objectPath, motion: this.motion
       };
     }
   }
@@ -81,7 +118,8 @@
     while (!world.allStopped() && n < maxSteps) {
       world.step(P.dt); n++;
       for (const e of world.drainEvents()) tr.onEvent(e);
-      if (n % 6 === 0) { const c = world.cue(); if (c.active) tr.cuePath.push([c.x, c.y]); }
+      if (world.visual) tr.sampleMotion();
+      if (n % 6 === 0) tr.samplePaths();
       if (onStep) onStep(world);
     }
     return tr.finish();

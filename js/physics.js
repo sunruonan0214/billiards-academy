@@ -31,7 +31,8 @@
       this.x = x; this.y = y;
       this.vx = 0; this.vy = 0;
       this.wx = 0; this.wy = 0; this.wz = 0;     // 角速度：wx/wy 为前后旋，wz 为侧旋
-      this.sx = 0; this.sy = 0; this.sz = 1;     // 球面"标记点"方向（仅用于显示旋转）
+      this.sx = 0; this.sy = 0; this.sz = 1;     // 球面号码的法线
+      this.mx = 1; this.my = 0; this.mz = 0;     // 第二条球面轴，绕第一条轴转动也能看见
       this.z = 0; this.vz = 0;                  // 离台高度（抬杆击球会轻微跳起）
       this.active = true;                        // false = 已落袋
       this.sink = 0;                             // 落袋动画进度
@@ -49,6 +50,16 @@
     slip(R) { return { x: this.vx - R * this.wy, y: this.vy + R * this.wx }; }
   }
 
+  function rotateAxis(b, x, y, z, kx, ky, kz, cos, sin) {
+    const sx = b[x], sy = b[y], sz = b[z];
+    const cx = ky * sz - kz * sy, cy = kz * sx - kx * sz, cz = kx * sy - ky * sx;
+    const kd = kx * sx + ky * sy + kz * sz;
+    const nx = sx * cos + cx * sin + kx * kd * (1 - cos);
+    const ny = sy * cos + cy * sin + ky * kd * (1 - cos);
+    const nz = sz * cos + cz * sin + kz * kd * (1 - cos);
+    const l = Math.hypot(nx, ny, nz) || 1;
+    b[x] = nx / l; b[y] = ny / l; b[z] = nz / l;
+  }
   class World {
     constructor(opts = {}) {
       this.balls = [];
@@ -84,12 +95,19 @@
       return w;
     }
     snapshot() {
-      return this.balls.map(b => ({ id: b.id, x: b.x, y: b.y, active: b.active }));
+      return this.balls.map(b => ({
+        id: b.id, x: b.x, y: b.y, active: b.active,
+        sx: b.sx, sy: b.sy, sz: b.sz, mx: b.mx, my: b.my, mz: b.mz
+      }));
     }
     restore(snap) {
       for (const s of snap) {
         const b = this.ball(s.id);
-        if (b) { b.x = s.x; b.y = s.y; b.stop(); b.active = s.active; b.sink = 0; }
+        if (!b) continue;
+        b.x = s.x; b.y = s.y; b.stop(); b.active = s.active; b.sink = 0;
+        // 保留出杆前、停球后的球面朝向，反复回放不会多转一遍。
+        const { sx=0, sy=0, sz=1, mx=1, my=0, mz=0 } = s;
+        Object.assign(b, { sx, sy, sz, mx, my, mz });
       }
     }
 
@@ -177,15 +195,9 @@
       const w = Math.hypot(wx, wy, wz);
       if (w < 1e-6) return;
       const th = w * dt, kx = wx / w, ky = wy / w, kz = wz / w;
-      const { sx, sy, sz } = b;
       const cos = Math.cos(th), sin = Math.sin(th);
-      const cx = ky * sz - kz * sy, cy = kz * sx - kx * sz, cz = kx * sy - ky * sx;
-      const kd = kx * sx + ky * sy + kz * sz;
-      const nx = sx * cos + cx * sin + kx * kd * (1 - cos);
-      const ny = sy * cos + cy * sin + ky * kd * (1 - cos);
-      const nz = sz * cos + cz * sin + kz * kd * (1 - cos);
-      const l = Math.hypot(nx, ny, nz) || 1;
-      b.sx = nx / l; b.sy = ny / l; b.sz = nz / l;
+      rotateAxis(b, 'sx', 'sy', 'sz', kx, ky, kz, cos, sin);
+      rotateAxis(b, 'mx', 'my', 'mz', kx, ky, kz, cos, sin);
     }
 
     collideBalls(dt) {

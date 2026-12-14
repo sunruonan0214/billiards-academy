@@ -443,45 +443,62 @@
     return { r: Cam.r, u: Cam.u, c: { x: -Cam.f.x, y: -Cam.f.y, z: -Cam.f.z } };
   }
   function drawBall(b, x, y, lift, scale, alpha) {
-    const R = T.R, info = b.info, lk = lift || 0, sc = scale == null ? 1 : scale;
+    const R = T.R, lk = lift || 0, sc = scale == null ? 1 : scale;
     const s = pt(x, y, R * sc + lk), k = Cam.pxPerM(s.d), rad = Math.max(1.5, R * sc * k);
     ctx.save();
     ctx.globalAlpha = alpha == null ? 1 : alpha;
     // 影子（腾空时变淡变大）
-    const sp = pt(x + R * 0.28, y + R * 0.4, 0);
     groundDisc(x + R * 0.28, y + R * 0.4, R * sc * (1 + lk * 5), (c, rr) => {
       const g = ctx.createRadialGradient(c.x, c.y, rr * 0.1, c.x, c.y, rr);
       g.addColorStop(0, `rgba(0,0,0,${0.42 / (1 + lk * 30)})`); g.addColorStop(1, 'rgba(0,0,0,0)');
       return g;
     }, 0.001);
-    ctx.beginPath(); ctx.arc(s.x, s.y, rad, 0, TAU); ctx.save(); ctx.clip();
-    ctx.fillStyle = info.color; ctx.fillRect(s.x - rad, s.y - rad, rad * 2, rad * 2);
-    const B = ballBasis();
-    const comp = (ax, ay, az) => ({ r: ax * B.r.x + ay * B.r.y + az * B.r.z, u: ax * B.u.x + ay * B.u.y + az * B.u.z, c: ax * B.c.x + ay * B.c.y + az * B.c.z });
-    // 花色球：两极白盖
+    surface(ctx,b,s,rad);
+    ctx.restore();
+  }
+  // 主桌与特写共用球面坐标系。号码、花色和练习白球的六个红点随物理角速度转动。
+  function surface(ctx, b, s, rad) {
+    const info = b.info, B = ballBasis();
+    const comp = (x,y,z) => ({
+      r: x*B.r.x+y*B.r.y+z*B.r.z, u: x*B.u.x+y*B.u.y+z*B.u.z,
+      c: x*B.c.x+y*B.c.y+z*B.c.z
+    });
+    const pole = comp(b.sx,b.sy,b.sz), side = comp(b.mx,b.my,b.mz);
+    const axis = comp(b.sy*b.mz-b.sz*b.my, b.sz*b.mx-b.sx*b.mz, b.sx*b.my-b.sy*b.mx);
+    ctx.save();
+    ctx.beginPath(); ctx.arc(s.x,s.y,rad,0,TAU); ctx.clip();
+    ctx.fillStyle = info.color;
+    ctx.fillRect(s.x-rad,s.y-rad,2*rad,2*rad);
     if (info.type === 'stripe') {
-      const phi = 52 * DEG, cp = Math.cos(phi), spn = Math.sin(phi);
-      for (const sign of [1, -1]) {
-        const o = comp(b.sx * sign, b.sy * sign, b.sz * sign);
-        if (o.c <= 0.02) continue;
-        const cx = s.x + o.r * rad * cp, cy = s.y - o.u * rad * cp, ang = Math.atan2(-o.u, o.r);
-        ctx.beginPath(); ctx.ellipse(cx, cy, Math.max(0.01, rad * spn * Math.abs(o.c)), rad * spn, ang, 0, TAU);
-        ctx.fillStyle = '#f6f6f2'; ctx.fill();
+      // 白色球冠在球的边缘只露出一部分，沿可见的球面轮廓闭合。
+      const cp = 0.58, sn = Math.sqrt(1-cp*cp), d = Math.hypot(axis.r,axis.u);
+      for (const k of [1,-1]) {
+        const c = k*axis.c;
+        if (c <= -sn) continue;
+        ctx.save(); ctx.translate(s.x,s.y); ctx.scale(rad,rad);
+        ctx.rotate(Math.atan2(-axis.u*k,axis.r*k)); ctx.beginPath();
+        if (c >= sn) ctx.ellipse(d*cp,0,sn*c,sn,0,0,TAU);
+        else {
+          const a = Math.acos(U.clamp(-c*cp/(d*sn),-1,1));
+          const rim = Math.acos(U.clamp(cp/d,0,1));
+          for (let i=0; i<=24; i++) {
+            const t = a*(i/12-1);
+            ctx.lineTo(d*cp-c*sn*Math.cos(t),sn*Math.sin(t));
+          }
+          ctx.arc(0,0,1,rim,-rim,true);
+        }
+        ctx.fillStyle = '#f6f6f2'; ctx.fill(); ctx.restore();
       }
     }
-    // 号码 / 红点：画在朝向相机的那一级
-    {
-      const o0 = comp(b.sx, b.sy, b.sz), sign = o0.c >= 0 ? 1 : -1, o = { r: o0.r * sign, u: o0.u * sign, c: Math.abs(o0.c) };
-      if (b.id !== 0) {
-        if (o.c > 0.3 && rad >= 6) {
-          const cx = s.x + o.r * rad * 0.5, cy = s.y - o.u * rad * 0.5, nr = rad * 0.42 * (0.55 + 0.45 * o.c);
-          ctx.beginPath(); ctx.arc(cx, cy, nr, 0, TAU); ctx.fillStyle = '#f6f6f2'; ctx.fill();
-          ctx.fillStyle = '#15151a'; ctx.font = 'bold ' + Math.max(6, nr * 1.25) + 'px ' + FONT;
-          ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(b.id), cx, cy + nr * 0.06);
-        }
-      } else if (o.c > 0.3 && rad >= 6) {
-        const cx = s.x + o.r * rad * 0.6, cy = s.y - o.u * rad * 0.6;
-        ctx.beginPath(); ctx.arc(cx, cy, Math.max(1.2, rad * 0.14 * (0.5 + 0.5 * o.c)), 0, TAU); ctx.fillStyle = '#c62828'; ctx.fill();
+    if (b.id === 0) {
+      // 三对互相垂直的标记。一个转到背面时，仍有其他标记可追踪。
+      for (const v of [pole,side,axis]) {
+        const k = v.c < 0 ? -1 : 1, facing = Math.abs(v.c);
+        if (facing < 0.05) continue;
+        const size = Math.max(0.95,rad*0.137);
+        ctx.beginPath();
+        ctx.ellipse(s.x+v.r*k*rad,s.y-v.u*k*rad,size*facing,size,Math.atan2(-v.u,v.r),0,TAU);
+        ctx.fillStyle = '#cd1830'; ctx.fill();
       }
     }
     // 光照
@@ -496,11 +513,27 @@
     const spec = ctx.createRadialGradient(hx, hy, 0, hx, hy, rad * 0.2);
     spec.addColorStop(0, 'rgba(255,255,255,0.6)'); spec.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = spec; ctx.fillRect(s.x - rad, s.y - rad, rad * 2, rad * 2);
+    if (b.id !== 0) {
+      // 两面的号牌随球面滚动，接近侧面时交替出现。压缩投影位移，给小屏留足字面。
+      const small = U.clamp((10-rad)/7,0,1);
+      const k = pole.c >= 0 ? 1 : -1;
+      const nr = rad*U.lerp(0.32+0.12*Math.abs(pole.c),0.70,small);
+      const offset = rad*U.lerp(0.65,0.28,small);
+      const x = s.x+k*pole.r*offset, y = s.y-k*pole.u*offset;
+      ctx.beginPath(); ctx.arc(x,y,nr,0,TAU); ctx.fillStyle = '#fff'; ctx.fill();
+      ctx.fillStyle = '#0c1320';
+      ctx.font = '800 ' + nr*1.55 + 'px ' + FONT;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(String(b.id),x,y+nr*0.06,nr*1.75);
+    }
     ctx.restore();
-    ctx.beginPath(); ctx.arc(s.x, s.y, rad, 0, TAU);
+    ctx.beginPath(); ctx.arc(s.x,s.y,rad,0,TAU);
     ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 0.8; ctx.stroke();
-    ctx.restore();
   }
+
+  Rd.drawDetail = function (ctx,b,size) {
+    surface(ctx,b,{x:size/2,y:size/2},size*0.47);
+  };
 
   // ------------------------------------------------------------ 球杆
   function cuePoints(cue, dir, pull, spin, elev) {
@@ -603,15 +636,19 @@
   }
   // 白球实际轨迹：碰球前白色、碰球后琥珀色；下面垫一层深色描边，浅色台呢上也看得清
   function drawTrail(tr) {
+    if (tr.objectPath && tr.objectPath.length > 1) {
+      groundPolyline(tr.objectPath, 'rgba(0,0,0,0.42)', 4.5, null, null, T.R);
+      groundPolyline(tr.objectPath, '#77dfff', 2.1, null, null, T.R);
+    }
     const p = tr.path;
     if (!p || p.length < 2) return;
     const ci = tr.contactIndex == null || tr.contactIndex < 0 ? p.length : tr.contactIndex;
     const n1 = Math.min(p.length, Math.max(2, ci + 1));
     const a = p.slice(0, n1), b = ci < p.length - 1 ? p.slice(ci) : null;
-    groundPolyline(a, 'rgba(0,0,0,0.38)', 6, null, null, 0.0055);
-    if (b) groundPolyline(b, 'rgba(0,0,0,0.38)', 6.2, null, null, 0.006);
-    groundPolyline(a, 'rgba(255,255,255,0.95)', 3.2, null, null, 0.0065);
-    if (b) groundPolyline(b, '#ffc43d', 3.4, null, null, 0.007);
+    groundPolyline(a, 'rgba(0,0,0,0.38)', 6, null, null, T.R);
+    if (b) groundPolyline(b, 'rgba(0,0,0,0.38)', 6.2, null, null, T.R);
+    groundPolyline(a, 'rgba(255,255,255,0.95)', 3.2, null, null, T.R);
+    if (b) groundPolyline(b, '#ffc43d', 3.4, null, null, T.R);
   }
   function ghostSphere(x, y, stroke, fill, dash) {
     const s = pt(x, y, T.R), rad = T.R * Cam.pxPerM(s.d);

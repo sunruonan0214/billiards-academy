@@ -91,7 +91,63 @@
     if (window.ResizeObserver) new ResizeObserver(() => { prev = null; }).observe(canvas);
   };
 
+  function makeDetail(key) {
+    const root = el(key), cv = root.querySelector('canvas');
+    return { root, cv, ctx: cv.getContext('2d'), name: root.querySelector('b'),
+      state: root.querySelector('strong'), speed: root.querySelector('small') };
+  }
+  const white = makeDetail('cue-detail'), object = makeDetail('object-detail');
+  function text(node, value) {
+    if (node.textContent !== value) node.textContent = value;
+  }
+  function detail(view, b, phase, held, replay) {
+    const { cv, ctx } = view;
+    const done = !b.active || !b.moving();
+    text(view.name, b.id ? b.id + ' 号球' : '白球');
+    text(view.state, phase || (held ? '未碰到' : b.id ? '待碰撞' : '准备击球'));
+    const speed = !b.active ? '已入袋' : done && phase ? '已停' : b.speed.toFixed(2) + ' m/s';
+    text(view.speed, (replay && !b.id ? '慢放 · ' : '') + speed);
+    // 直接使用球桌的球面投影与实时朝向，不按速度另做一套动画。
+    const size = cv.width;
+    const pose = [b.id,b.sx,b.sy,b.sz,b.mx,b.my,b.mz,Cam.mode,Cam.el,Cam.az];
+    if (view.pose && pose.every((n,i) => n === view.pose[i])) return;
+    view.pose = pose;
+    ctx.clearRect(0,0,size,size);
+    BA.Render.drawDetail(ctx,b,size);
+  }
+  function showMotion(app) {
+    const held = app.state === 'idle' && app.mode === 'lessons' && app.lastShot && app.trail;
+    const winding = app.state === 'strike' && app.strike && app.strike.t >= 0;
+    if (!held && !winding && app.state !== 'moving') return false;
+    const tr = held ? app.trail : app.tracker, m = tr && tr.motion;
+    const cue = app.world.cue();
+    if (!cue) return false;
+    let id = tr && tr.firstHit;
+    if (!id && app.replay && app.lastShot) id = app.lastShot.firstHit;
+    if (!id && !held && app.effectiveAssist() !== 'none') {
+      const hit = tr ? tr.aimedContact : app.guide && app.guide.contact;
+      if (hit && hit.type === 'ball') id = hit.ball.id;
+    }
+    const ob = id && app.world.ball(id);
+    if (!tools.classList.contains('watching')) {
+      tools.classList.remove('hidden');
+      tools.classList.add('watching');
+    }
+    if (object.root.hidden !== !ob) object.root.hidden = !ob;
+    let cuePhase = m && m.cue;
+    if (cuePhase === '回拉' && m.initial === '下旋') cuePhase = '下旋 → 回拉';
+    if (cuePhase === '滚动' && (m.initial === '滑动' || m.initial === '上旋')) cuePhase = m.initial + ' → 滚动';
+    detail(white,cue,cuePhase,held,app.replay);
+    if (ob) {
+      const phase = m && m.slid && m.object === '滚动' ? '滑动 → 滚动' : m && m.object;
+      detail(object,ob,phase,held,app.replay);
+    }
+    return true;
+  }
+
   panel.update = function (app, guide, zoneHit) {
+    if (showMotion(app)) { prev = null; return; }
+    if (tools.classList.contains('watching')) tools.classList.remove('watching');
     const show = !!guide && (app.state === 'aim' || app.state === 'strike');
     if (!show) {
       if (!tools.classList.contains('hidden')) tools.classList.add('hidden');

@@ -254,6 +254,30 @@ button, .lesson-card { touch-action: manipulation; }
   background: radial-gradient(ellipse at 50% 45%, #197756, #0b4439);
   cursor: ew-resize;
 }
+/* 出杆和慢放沿用瞄准特写的位置，桌面不跳动。 */
+#motion { display: none; width: 100%; height: 124px; }
+#aim-tools.watching #motion { display: flex; align-items: center; justify-content: center; }
+#aim-tools.watching #impact, #aim-tools.watching .aim-info { display: none; }
+.ball-detail:not([hidden]) { display: flex; align-items: center; justify-content: center; gap: 5%; flex: 1; min-width: 0; height: 100%; }
+.ball-detail + .ball-detail { border-left: 1px solid #354154; }
+.ball-detail canvas { width: 48%; height: auto; max-width: 108px; filter: drop-shadow(0 4px 4px #0006); }
+.ball-detail:only-child canvas, #cue-detail:has(+ [hidden]) canvas { width: 22%; }
+.ball-detail b, .ball-detail strong, .ball-detail small { display: block; white-space: nowrap; }
+.ball-detail b { font-size: 15px; }
+.ball-detail strong { color: var(--amber); font-size: 14px; margin: 4px 0; }
+#object-detail strong { color: #77dfff; }
+.ball-detail small { color: #b4c3d8; font-size: 12px; }
+@media (max-width: 980px), (max-height: 590px) {
+  .ball-detail canvas { max-width: 90px; }
+  .ball-detail b { font-size: 14px; }
+  .ball-detail strong { font-size: 12px; }
+  .ball-detail small { font-size: 11px; }
+}
+@media (max-width: 365px), (max-width: 685px) and (orientation: landscape) {
+  .ball-detail:not([hidden]) { gap: 3%; }
+  .ball-detail canvas { width: 43%; }
+  .ball-detail strong, .ball-detail small { font-size: 10px; }
+}
 .aim-info { flex: 1; min-width: 0; }
 .aim-stats, .aim-key, #fine, .spin-heading { display: flex; align-items: center; }
 .aim-stats, .spin-heading { justify-content: space-between; }
@@ -292,7 +316,7 @@ button, .lesson-card { touch-action: manipulation; }
 }
 @media (max-width: 980px) {
   #aim-tools { gap: 10px; padding: 6px 9px 6px 6px; }
-  #impact { height: 112px; }
+  #impact, #motion { height: 112px; }
   #stage:has(#aim-tools:not(.hidden)) .hud-bottom { display: none; }
   #stage:has(#aim-tools:not(.hidden)) .hud-bottom.picking { display: block; }
   #toast { top: 5px; }
@@ -364,7 +388,7 @@ button, .lesson-card { touch-action: manipulation; }
   .viewbar { inset: 1px 0 auto; max-width: none; justify-content: center; padding: 1px; gap: 3px; }
   .table-wrap { flex: 1; height: auto; max-height: none; }
   #aim-tools { width: 100%; min-height: 104px; padding: 4px 10px 4px 4px; gap: 10px; }
-  #impact { height: 94px; }
+  #impact, #motion { height: 94px; }
   .aim-stats { font-size: 13px; }
   .aim-key { font-size: 11px; margin: 1px 0; }
   #aim-note { font-size: 12px; }
@@ -407,7 +431,7 @@ button, .lesson-card { touch-action: manipulation; }
   .table-wrap { max-height: clamp(125px, calc(100dvh - 537px), 285px); }
   #stage { padding-block: 44px 3px; }
   #aim-tools { padding-block: 4px; }
-  #impact { height: 98px; }
+  #impact, #motion { height: 98px; }
   .aim-key { margin: 2px 0; }
   #fine { margin-top: 2px; }
   #fine button { height: 35px; }
@@ -487,5 +511,5 @@ button, .lesson-card { touch-action: manipulation; }
   .spin-presets button { min-height: 30px; }
   .power-row { display: block; }
   #power-dist { display: inline; }
-  #impact { height: 110px; }
+  #impact, #motion { height: 110px; }
 }

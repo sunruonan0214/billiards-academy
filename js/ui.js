@@ -66,7 +66,7 @@
       </div>
       <div class="shoot-row">
         <button class="btn primary shoot" id="btn-shoot">击球 <kbd>空格</kbd></button>
-        <button class="btn" id="btn-replay" title="用 0.25 倍速重放上一杆的白球轨迹">🔁 慢放回放 <kbd>V</kbd></button>
+        <button class="btn" id="btn-replay" title="以 0.25 倍速观察白球和目标球的旋转与轨迹">🔁 慢放回放 <kbd>V</kbd></button>
       </div>`;
     spinCv = document.getElementById('spin-cv');
 

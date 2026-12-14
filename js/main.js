@@ -107,7 +107,30 @@
     app.dirty = true;
     UI.updateElev();
   };
+  // 只在用户放大后、球将要出画时跟随。手动移动视角后让用户接管。
+  let autoPan = null;
+  function followBall() {
+    if (Cam.zoom <= 1 || !app.tracker || app.tracker.manualView) return;
+    const b = app.world.ball(app.tracker.firstHit || 0);
+    if (!b || !b.active) return;
+    const p = Cam.pt(b.x,b.y,T.R);
+    const inset = Math.min(Cam.w/4,Cam.h/4, 14 + T.R*Cam.pxPerM(p.d));
+    const x = U.clamp(p.x,inset,Cam.w-inset), y = U.clamp(p.y,inset,Cam.h-inset);
+    if (x === p.x && y === p.y) return;
+    if (!autoPan) autoPan = { x:Cam.panX, y:Cam.panY };
+    Cam.zoomAt(Cam.zoom,p,{x,y});
+    Cam.update(Rd.width(),Rd.height());
+    Rd.invalidate();
+  }
+  function restoreView() {
+    if (!autoPan) return;
+    Cam.panX = autoPan.x; Cam.panY = autoPan.y; autoPan = null;
+    Cam.update(Rd.width(),Rd.height());
+    Rd.invalidate();
+  }
   function applyCam() {
+    autoPan = null;
+    if (app.tracker) app.tracker.manualView = true;
     Cam.update(Rd.width(), Rd.height());
     Rd.invalidate();
     app.dirty = true;
@@ -178,8 +201,12 @@
   }
 
   // ------------------------------------------------------------ 课程流程
+  function fitNewTable() {
+    if (Cam.zoom > 1) { Cam.zoom = 1; applyCam(); }
+  }
   // 课程大厅：台面摆一副标准球堆做展示
   function showLobby() {
+    fitNewTable();
     app.demoActive = false; app.replay = false;
     app.world.load(T.rack().concat([{ id: 0, x: T.headString - 0.12, y: T.H / 2 }]));
     app.sinking = []; app.strike = null; app.tracker = null; app.guide = null; app.trail = null; app.lastShot = null;
@@ -201,6 +228,7 @@
     UI.render(); UI.refreshNav(); UI.updateControls();
   }
   function loadStage(i) {
+    fitNewTable();
     app.pinAim = false;
     applyPocketLevel();
     const les = app.lesson;
@@ -389,6 +417,7 @@
   app.logMsg = log;
 
   function startGame() {
+    fitNewTable();
     app.pinAim = false;
     app.aim = { angle: 0, power: 100, spin: { a: 0, b: 0 } };
     UI.drawSpin();
@@ -512,7 +541,6 @@
     UI.updateControls();
   }
   function fire() {
-    if (Cam.zoom > 1) { Cam.zoom = 1; applyCam(); }
     const s = app.strike, cue = app.world.cue(), elev = s.elev || 0;
     app.world.drainEvents();
     if (!app.replay && !app.demoActive) app.lastShot = { before: app.world.snapshot(), dir: { ...s.dir }, power: s.power, spin: { ...s.spin }, elev };
@@ -539,9 +567,15 @@
   function endShot() {
     const r = app.tracker ? app.tracker.finish() : null;
     app.tracker = null; app.accum = 0;
-    if (r) app.trail = { path: r.cuePath, contactIndex: r.contactIndex };
+    if (r) app.trail = {
+      path: r.cuePath, objectPath: r.objectPath, contactIndex: r.contactIndex,
+      firstHit: r.firstHit, motion: r.motion
+    };
     if (app.replay) { finishReplay(); return; }
-    if (app.lastShot) app.lastShot.after = app.world.snapshot();
+    if (app.lastShot) {
+      app.lastShot.after = app.world.snapshot();
+      app.lastShot.firstHit = r && r.firstHit;
+    }
     app.state = 'idle';
     if (app.demoActive) { finishDemo(r); return; }
     if (app.mode === 'lessons') { if (r) handleLessonShot(r); else resetStage(); }
@@ -558,6 +592,7 @@
     const ls = app.lastShot, adv = app.advance;
     clearTimeout(app.pendingTimer); app.advance = null;
     app.replay = true; app.replayState = app.state; app.replayAdvance = adv;
+    restoreView();
     app.world.restore(ls.before);
     app.sinking = []; app.trail = null; app.accum = 0;
     app.strike = { t: 0, dir: ls.dir, power: ls.power, spin: ls.spin, elev: ls.elev };
@@ -618,12 +653,16 @@
       let steps = 0;
       while (app.accum >= P.dt && steps < 48) {
         app.world.step(P.dt); app.accum -= P.dt; steps++; app.stepCount++;
-        // 记录白球实际轨迹（每 6 步一个点）
-        if (app.tracker && app.stepCount % 6 === 0) { const c = app.world.cue(); if (c && c.active) app.tracker.cuePath.push([c.x, c.y]); }
         for (const e of app.world.drainEvents()) onEvent(e);
+        if (app.tracker) {
+          app.tracker.sampleMotion();
+          if (app.stepCount % 6 === 0) app.tracker.samplePaths();
+        }
       }
+      followBall();
       if (app.world.allStopped() && app.sinking.length === 0) endShot();
     }
+    if (autoPan && (app.state === 'aim' || app.state === 'place' || app.state === 'ai')) restoreView();
     const aiming = app.state === 'aim' || (app.state === 'strike' && app.strike && app.strike.t < 0);
     if (aiming && app.dirty && now - app.lastGuide > 40) { computeGuide(); app.dirty = false; app.lastGuide = now; }
   }
@@ -658,9 +697,9 @@
     }
     const pick = needPocketPick() && app.state === 'aim';
     let trail = null;
-    if (app.settings.trail !== false && app.state !== 'place' && !app.demoActive) {
+    if (app.settings.trail !== false && app.state !== 'place') {
       trail = app.tracker
-        ? { path: app.tracker.cuePath, contactIndex: app.tracker.contactIndex < 0 ? app.tracker.cuePath.length : app.tracker.contactIndex }
+        ? { path: app.tracker.cuePath, objectPath: app.tracker.objectPath, contactIndex: app.tracker.contactIndex < 0 ? app.tracker.cuePath.length : app.tracker.contactIndex }
         : app.trail;
     }
     let targets = null;
@@ -827,12 +866,13 @@
       canvas.classList.toggle('pulling', app.pulling);
     }
     canvas.addEventListener('touchstart', e => {
-      if (UI.isModalOpen() || app.isAiTurn() || !['place','aim'].includes(app.state)) return;
+      if (UI.isModalOpen()) return;
       if (e.touches.length >= 2) {
         resetTouch(true);
         pinch = fingers(e.touches);
         e.preventDefault(); return;
       }
+      if (app.isAiTurn() || !['place','aim'].includes(app.state)) return;
       const p = pos(e.touches[0]);
       const pocket = pocketAt(p);
       const axis = app.state === 'aim' && !pocket ? stickAt(p) : null;

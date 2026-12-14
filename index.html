@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>台球学院 · 黑八走位教学</title>
-<link rel="stylesheet" href="css/style.css?v=1797267846">
+<link rel="stylesheet" href="css/style.css?v=1797268777">
 </head>
 <body>
 <header class="topbar">
@@ -28,6 +28,16 @@
     <button id="quick-play" class="btn primary hidden"></button>
     <div id="pull-hint" role="status" hidden></div>
     <div id="aim-tools" class="hidden">
+      <div id="motion" aria-label="球面旋转特写">
+        <div id="cue-detail" class="ball-detail">
+          <canvas width="256" height="256" aria-label="白球旋转"></canvas>
+          <div><b></b><strong></strong><small></small></div>
+        </div>
+        <div id="object-detail" class="ball-detail">
+          <canvas width="256" height="256" aria-label="目标球旋转"></canvas>
+          <div><b></b><strong></strong><small></small></div>
+        </div>
+      </div>
       <canvas id="impact" aria-label="放大的俯视碰撞点"></canvas>
       <div class="aim-info">
         <div class="aim-stats"><b id="aim-target"></b><span id="aim-cut"></span></div>
@@ -52,7 +62,7 @@
       <div class="seg" id="speed-seg" title="击球时的播放速度：慢速看得清白球轨迹">
         <button data-speed="1">1×</button><button data-speed="0.5">0.5×</button><button data-speed="0.25">0.25×</button>
       </div>
-      <label class="vb-check" title="显示白球实际走过的路线"><input type="checkbox" id="chk-trail" checked>轨迹</label>
+      <label class="vb-check" title="显示白球和首颗被撞目标球的实际路线"><input type="checkbox" id="chk-trail" checked>轨迹</label>
     </div>
     <div id="toast" class="toast"></div>
   </section>
@@ -63,20 +73,20 @@
 </main>
 <div id="modal" class="modal hidden"></div>
 
-<script src="js/util.js?v=1797267846"></script>
-<script src="js/config.js?v=1797267846"></script>
-<script src="js/table.js?v=1797267846"></script>
-<script src="js/physics.js?v=1797267846"></script>
-<script src="js/assist.js?v=1797267846"></script>
-<script src="js/rules8.js?v=1797267846"></script>
-<script src="js/ai.js?v=1797267846"></script>
-<script src="js/shot.js?v=1797267846"></script>
-<script src="js/camera.js?v=1797267846"></script>
-<script src="js/render.js?v=1797267846"></script>
-<script src="js/audio.js?v=1797267846"></script>
-<script src="js/lessons.js?v=1797267846"></script>
-<script src="js/ui.js?v=1797267846"></script>
-<script src="js/aim.js?v=1797267846"></script>
-<script src="js/main.js?v=1797267846"></script>
+<script src="js/util.js?v=1797268777"></script>
+<script src="js/config.js?v=1797268777"></script>
+<script src="js/table.js?v=1797268777"></script>
+<script src="js/physics.js?v=1797268777"></script>
+<script src="js/assist.js?v=1797268777"></script>
+<script src="js/rules8.js?v=1797268777"></script>
+<script src="js/ai.js?v=1797268777"></script>
+<script src="js/shot.js?v=1797268777"></script>
+<script src="js/camera.js?v=1797268777"></script>
+<script src="js/render.js?v=1797268777"></script>
+<script src="js/audio.js?v=1797268777"></script>
+<script src="js/lessons.js?v=1797268777"></script>
+<script src="js/ui.js?v=1797268777"></script>
+<script src="js/aim.js?v=1797268777"></script>
+<script src="js/main.js?v=1797268777"></script>
 </body>
 </html>
