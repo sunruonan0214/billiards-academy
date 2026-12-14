@@ -34,7 +34,7 @@
     dpr = Math.min(window.devicePixelRatio || 1, 2);
     const cs = getComputedStyle(wrap);
     cw = Math.max(1, wrap.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
-    ch = Math.max(200, wrap.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom));
+    ch = Math.max(1, wrap.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom));
     canvas.width = Math.round(cw * dpr);
     canvas.height = Math.round(ch * dpr);
     canvas.style.width = cw + 'px';
@@ -127,40 +127,6 @@
     const n = parseInt(hex.slice(1), 16);
     return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
   }
-  /** 世界坐标里的一行小字（带底色），z 为离台面高度 */
-  const occupied = [];
-  Rd.label = function (text, wx, wy, wz, opts = {}) {
-    if (typeof wz === 'object') { opts = wz; wz = 0; }
-    const s = pt(wx, wy, wz || 0);
-    const size = opts.size || 12;
-    ctx.save();
-    ctx.font = (opts.weight || 600) + ' ' + size + 'px ' + FONT;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    const w = ctx.measureText(text).width + 12, h = size + 8;
-    // 小屏幕上，切角、停点和球心容易挤在一起。优先保留球和已有标注的位置。
-    if (s.x >= 0 && s.x <= cw && s.y >= 0 && s.y <= ch) {
-      s.x = U.clamp(s.x, w / 2, cw - w / 2);
-      for (const dy of [0, -h - 3, h + 3, -2 * h - 6, 2 * h + 6]) {
-        const y = s.y + dy;
-        if (y < h / 2 || y > ch - h / 2) continue;
-        if (occupied.some(b => Math.abs(b.x - s.x) < (w + b.w) / 2 + 2 && Math.abs(b.y - y) < (h + b.h) / 2 + 2)) continue;
-        s.y = y;
-        break;
-      }
-      occupied.push({ x: s.x, y: s.y, w, h });
-    }
-    if (!opts.noBg) {
-      ctx.fillStyle = opts.bg || 'rgba(20,24,33,0.82)';
-      const x = s.x - w / 2, y = s.y - h / 2, r = 6;
-      ctx.beginPath();
-      ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
-      ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); ctx.fill();
-    }
-    ctx.fillStyle = opts.color || '#fff';
-    ctx.fillText(text, s.x, s.y + 0.5);
-    ctx.restore();
-  };
-
   // ------------------------------------------------------------ 球台三维几何
   // 六段库边：每段给出库边两端（袋口处）的斜面信息、库边分块、木框内侧开口
   function geom() {
@@ -505,13 +471,13 @@
     {
       const o0 = comp(b.sx, b.sy, b.sz), sign = o0.c >= 0 ? 1 : -1, o = { r: o0.r * sign, u: o0.u * sign, c: Math.abs(o0.c) };
       if (b.id !== 0) {
-        if (o.c > 0.3) {
+        if (o.c > 0.3 && rad >= 6) {
           const cx = s.x + o.r * rad * 0.5, cy = s.y - o.u * rad * 0.5, nr = rad * 0.42 * (0.55 + 0.45 * o.c);
           ctx.beginPath(); ctx.arc(cx, cy, nr, 0, TAU); ctx.fillStyle = '#f6f6f2'; ctx.fill();
           ctx.fillStyle = '#15151a'; ctx.font = 'bold ' + Math.max(6, nr * 1.25) + 'px ' + FONT;
           ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(b.id), cx, cy + nr * 0.06);
         }
-      } else if (o.c > 0.3) {
+      } else if (o.c > 0.3 && rad >= 6) {
         const cx = s.x + o.r * rad * 0.6, cy = s.y - o.u * rad * 0.6;
         ctx.beginPath(); ctx.arc(cx, cy, Math.max(1.2, rad * 0.14 * (0.5 + 0.5 * o.c)), 0, TAU); ctx.fillStyle = '#c62828'; ctx.fill();
       }
@@ -601,7 +567,7 @@
     fillShapes(q, null, 0.002, 'rgba(255,255,255,0.07)');
     groundLine(T.headString, 0, T.headString, T.H, 'rgba(255,255,255,0.75)', 2, [7, 6], null, 0.003);
   }
-  function drawZones(zones, now, skipLabels) {
+  function drawZones(zones, now) {
     if (!zones) return;
     for (const z of zones) {
       const pulse = 0.5 + 0.5 * Math.sin(now / 500 + (z.phase || 0));
@@ -613,18 +579,15 @@
         grad.addColorStop(0, 'rgba(255,82,82,0.4)'); grad.addColorStop(1, 'rgba(255,82,82,0.02)');
         ctx.strokeStyle = grad; ctx.lineWidth = Math.max(6, Rd.px(T.R * 1.9)); ctx.lineCap = 'round';
         ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(b.x, b.y); ctx.stroke();
-        if (z.label) Rd.label(z.label, z.x1, z.y1, 0.05, { color: '#ff8a80', size: 11, bg: 'rgba(60,10,10,0.7)' });
         ctx.restore(); continue;
       }
       if (z.type === 'rect') {
         const q = rectPts(z.x0, z.y0, z.x1, z.y1);
         fillShapes(q, null, 0.003, hexA(color, 0.16 + 0.08 * pulse));
         ctx.beginPath(); trace(q, 0.003); ctx.setLineDash([6, 5]); ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
-        if (z.label && !skipLabels) Rd.label(z.label, (z.x0 + z.x1) / 2, (z.y0 + z.y1) / 2, 0.05, { color, bg: 'rgba(20,24,33,0.6)' });
       } else {
         groundDisc(z.x, z.y, z.r, hexA(color, 0.16 + 0.08 * pulse), 0.003);
         ctx.beginPath(); trace(circlePts(z.x, z.y, z.r, 40), 0.003); ctx.setLineDash([6, 5]); ctx.strokeStyle = color; ctx.lineWidth = 2; ctx.stroke();
-        if (z.label && !skipLabels) Rd.label(z.label, z.x, z.y, 0.05, { color, bg: 'rgba(20,24,33,0.6)' });
       }
       ctx.restore();
     }
@@ -653,59 +616,51 @@
   function drawGuide(cue, guide, o) {
     const R = T.R, assist = guide.assist, c = guide.contact, dir = guide.dir;
     if (assist === 'none') {
-      groundLine(cue.x + dir.x * (R + 0.005), cue.y + dir.y * (R + 0.005), cue.x + dir.x * (R + 0.22), cue.y + dir.y * (R + 0.22), 'rgba(255,255,255,0.6)', 2, [7, 5]);
+      groundLine(cue.x + dir.x * (R + 0.005), cue.y + dir.y * (R + 0.005), cue.x + dir.x * (R + 0.22), cue.y + dir.y * (R + 0.22), 'rgba(255,255,255,0.6)', 2, [7, 5], null, R);
       return;
     }
     const end = c ? (c.type === 'ball' ? c.ghost : c.point) : { x: cue.x + dir.x * 3, y: cue.y + dir.y * 3 };
-    groundLine(cue.x + dir.x * (R + 0.005), cue.y + dir.y * (R + 0.005), end.x, end.y, 'rgba(255,255,255,0.88)', 2, [7, 5], 'rgba(0,0,0,0.8)');
+    groundLine(cue.x + dir.x * (R + 0.005), cue.y + dir.y * (R + 0.005), end.x, end.y, 'rgba(255,255,255,0.88)', 2, [7, 5], 'rgba(0,0,0,0.8)', R);
     if (c && c.type === 'ball') {
       const bad = guide.illegal;
       ghostSphere(c.ghost.x, c.ghost.y, bad ? '#ff5252' : 'rgba(255,255,255,0.92)', bad ? 'rgba(255,82,82,0.28)' : 'rgba(255,255,255,0.13)', bad ? [] : [5, 4]);
-      if (bad) Rd.label('⚠ 先碰 ' + BA.ballName(c.ball.id) + ' = 犯规', c.ball.x, c.ball.y + R * 1.2, R * 3.4, { color: '#ff8a80', size: 12, bg: 'rgba(60,10,10,0.85)' });
       const ol = guide.objLine;
       if (ol) {
-        groundLine(c.ball.x + c.n.x * R, c.ball.y + c.n.y * R, ol.end.x, ol.end.y, ol.pocket ? '#5be584' : 'rgba(255,255,255,0.78)', 2.2, [7, 4], ol.pocket ? 'rgba(0,0,0,0.7)' : null);
+        groundLine(c.ball.x + c.n.x * R, c.ball.y + c.n.y * R, ol.end.x, ol.end.y, ol.pocket ? '#5be584' : 'rgba(255,255,255,0.78)', 2.2, [7, 4], ol.pocket ? 'rgba(0,0,0,0.7)' : null, R);
         if (ol.pocket) groundRing(ol.pocket.cx, ol.pocket.cy, ol.pocket.r * 0.92, '#5be584', 2.6, [], 0.006);
       }
       const tl = 0.32;
       if (c.cut > 0.05) {
         const tx = c.ghost.x + c.tangent.x * tl, ty = c.ghost.y + c.tangent.y * tl;
-        groundLine(c.ghost.x + c.tangent.x * R, c.ghost.y + c.tangent.y * R, tx, ty, '#ffd54a', 2, [6, 4], 'rgba(0,0,0,0.6)');
+        groundLine(c.ghost.x + c.tangent.x * R, c.ghost.y + c.tangent.y * R, tx, ty, '#ffd54a', 2, [6, 4], 'rgba(0,0,0,0.6)', R);
         // 箭头（屏幕方向）
-        const a = pt(tx, ty, 0.004), a2 = pt(tx + c.tangent.x * 0.01, ty + c.tangent.y * 0.01, 0.004);
+        const a = pt(tx, ty, R), a2 = pt(tx + c.tangent.x * 0.01, ty + c.tangent.y * 0.01, R);
         const ah = Math.atan2(a2.y - a.y, a2.x - a.x);
         ctx.save(); ctx.setLineDash([]); ctx.strokeStyle = '#ffd54a'; ctx.lineWidth = 2; ctx.lineCap = 'round';
         ctx.beginPath(); ctx.moveTo(a.x, a.y); ctx.lineTo(a.x - 10 * Math.cos(ah - 0.45), a.y - 10 * Math.sin(ah - 0.45));
         ctx.moveTo(a.x, a.y); ctx.lineTo(a.x - 10 * Math.cos(ah + 0.45), a.y - 10 * Math.sin(ah + 0.45)); ctx.stroke(); ctx.restore();
-        Rd.label('切线', c.ghost.x + c.tangent.x * (tl + 0.05), c.ghost.y + c.tangent.y * (tl + 0.05), 0.05, { color: '#ffd54a', size: 11 });
         // 切角弧（台面上的弧线）
         const a0 = Math.atan2(dir.y, dir.x), a1 = Math.atan2(c.n.y, c.n.x);
         let diff = a1 - a0; while (diff > Math.PI) diff -= TAU; while (diff < -Math.PI) diff += TAU;
         const rr = R * 3.2, arc = [];
         for (let i = 0; i <= 16; i++) { const an = a0 + diff * i / 16; arc.push([c.ghost.x + Math.cos(an) * rr, c.ghost.y + Math.sin(an) * rr]); }
-        groundPolyline(arc, '#8ecbff', 1.6);
-        const la = a0 - diff / 2 - Math.PI * 0.5 * Math.sign(diff || 1) * 0.35;
-        Rd.label('切角 ' + Math.round(U.deg(c.cut)) + '° · ' + BA.Assist.hitName(c.dot), c.ghost.x + Math.cos(la) * rr * 1.9, c.ghost.y + Math.sin(la) * rr * 1.9, 0.05, { color: '#8ecbff', size: 11 });
-      } else {
-        const a0 = Math.atan2(dir.y, dir.x);
-        Rd.label('直球 · 切角 0°', c.ghost.x - Math.cos(a0) * R * 3.4, c.ghost.y - Math.sin(a0) * R * 3.4 + R * 1.4, R * 3.2, { color: '#8ecbff', size: 11 });
+        groundPolyline(arc, '#8ecbff', 1.6, null, null, R);
       }
     }
     const pr = guide.prediction;
     if (pr && assist === 'full') {
       for (const id in pr.objPaths) {
         const b = o.world.ball(+id);
-        groundPolyline(pr.objPaths[id], b ? b.info.color : '#fff', 1.8, [5, 4]);
+        groundPolyline(pr.objPaths[id], b ? b.info.color : '#fff', 1.8, [5, 4], null, R);
       }
-      groundPolyline(pr.cuePath, '#ffffff', 1.8, [6, 5], 'rgba(0,0,0,0.8)', 0.005);
+      groundPolyline(pr.cuePath, '#ffffff', 1.8, [6, 5], 'rgba(0,0,0,0.8)', R);
       if (pr.cueFinal) {
-        groundRing(pr.cueFinal.x, pr.cueFinal.y, T.R, '#fff', 2, [4, 3], 0.005);
-        Rd.label(o.stopLabel || '白球停点', pr.cueFinal.x, pr.cueFinal.y + R * 0.6, R * 3.2, { size: 11, color: o.stopLabel ? '#5be584' : '#fff' });
+        ghostSphere(pr.cueFinal.x, pr.cueFinal.y, o.zoneHit ? '#5be584' : '#fff', 'transparent', [3, 3]);
       } else if (pr.cuePocketed) {
         const pk = pr.pocketed.find(p => p.id === 0);
         if (pk) {
           const p = T.pocket(pk.pocket);
-          Rd.label('⚠ 白球会进袋', p.cx + (p.cx < T.W / 2 ? 0.2 : -0.2) * (p.type === 'side' ? 0 : 1), p.cy + (p.cy < T.H / 2 ? 0.12 : -0.12), 0.08, { color: '#ff6b6b', size: 12, bg: 'rgba(60,10,10,0.85)' });
+          groundRing(p.cx, p.cy, p.r * 1.18, '#ff6767', 3, [], Cam.railH());
         }
       }
     }
@@ -734,19 +689,10 @@
     ctx.drawImage(staticCv, 0, 0, cw, ch);
 
     // ---- 台面层 ----
-    occupied.length = 0;
-    if (o.guide || o.zones) {
-      for (const b of o.world.balls) {
-        if (!b.active || (o.skipCue && b.id === 0)) continue;
-        const p = pt(b.x, b.y, T.R);
-        const diameter = 2 * T.R * Cam.pxPerM(p.d);
-        occupied.push({ x: p.x, y: p.y, w: diameter, h: diameter });
-      }
-    }
     if (o.kitchen) drawKitchen();
     for (const t of o.targets || []) groundRing(t.x, t.y, T.R * 1.55, t.color, 1.6, [4, 3], 0.004);
-    drawZones(o.zones, o.now, o.zoneHit);
-    if (o.trail) drawTrail(o.trail);
+    drawZones(o.zones, o.now);
+    if (o.trail && !o.guide?.prediction) drawTrail(o.trail);
     if (o.guide && o.cue) drawGuide(o.cue, o.guide, o);
     const cp = o.stick ? cuePoints(o.stick.cue, o.stick.dir, o.stick.pull, o.stick.spin, o.stick.elev) : null;
     if (cp) drawCueShadow(cp);
@@ -769,14 +715,19 @@
     // ---- 球杆 / 摆放虚影 / 指袋 ----
     if (cp) {
       drawCueStick(cp);
-      if ((o.stick.elev || 0) >= 8) {        // 贴库抬杆：在球杆中段标注角度
-        const mx = (cp.tip.x + cp.butt.x) / 2, my = (cp.tip.y + cp.butt.y) / 2, mz = (cp.tip.z + cp.butt.z) / 2;
-        Rd.label('杆尾抬高 ' + Math.round(o.stick.elev) + '°', mx, my, mz + 0.05, { color: '#ffd54a', size: 12, bg: 'rgba(40,30,6,0.85)' });
-      }
     }
     if (o.ghost) {
       ghostSphere(o.ghost.x, o.ghost.y, o.ghost.valid ? '#fff' : '#ff5252', o.ghost.valid ? 'rgba(255,255,255,0.6)' : 'rgba(255,80,80,0.6)');
       groundRing(o.ghost.x, o.ghost.y, T.R * 1.6, o.ghost.valid ? 'rgba(255,255,255,0.7)' : 'rgba(255,82,82,0.8)', 1.5, [4, 3], 0.004);
+    }
+    // 只在两球实际相切处画一个点，文字和放大图都放到台外。
+    const hit = o.guide && o.guide.assist !== 'none' && o.guide.contact;
+    if (hit && hit.type === 'ball') {
+      const p = pt(hit.ghost.x + T.R * hit.n.x, hit.ghost.y + T.R * hit.n.y, T.R);
+      ctx.save();
+      ctx.beginPath(); ctx.arc(p.x, p.y, U.clamp(T.R * Cam.pxPerM(p.d) * 0.32, 1.65, 4), 0, TAU);
+      ctx.fillStyle = '#ff405d'; ctx.fill(); ctx.strokeStyle = '#fff'; ctx.lineWidth = 1; ctx.stroke();
+      ctx.restore();
     }
     if (o.picker != null) drawPocketPicker(o.picker);
   };

@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>台球学院 · 黑八走位教学</title>
-<link rel="stylesheet" href="css/style.css?v=1797264132">
+<link rel="stylesheet" href="css/style.css?v=1797266818">
 </head>
 <body>
 <header class="topbar">
@@ -24,7 +24,20 @@
 </header>
 <main>
   <section id="stage">
-    <canvas id="table"></canvas>
+    <div class="table-wrap"><canvas id="table" aria-label="台球桌"></canvas></div>
+    <div id="aim-tools" class="hidden">
+      <canvas id="impact" aria-label="放大的俯视碰撞点"></canvas>
+      <div class="aim-info">
+        <div class="aim-stats"><b id="aim-target"></b><span id="aim-cut"></span></div>
+        <div class="aim-key"><span class="point-key">碰撞点</span><span class="tangent-key">切线</span><span class="stop-key">停点</span></div>
+        <div id="aim-note"></div>
+        <div id="fine">
+          <button data-fine="1" aria-label="逆时针微调 0.02 度">↶</button>
+          <span id="fine-drag" title="左右滑动微调，点两侧箭头每次微调 0.02°">微调 0.02°</span>
+          <button data-fine="-1" aria-label="顺时针微调 0.02 度">↷</button>
+        </div>
+      </div>
+    </div>
     <div id="hud-top" class="hud hud-top"></div>
     <div id="hud-bottom" class="hud hud-bottom"></div>
     <div id="viewbar" class="viewbar">
@@ -48,19 +61,20 @@
 </main>
 <div id="modal" class="modal hidden"></div>
 
-<script src="js/util.js?v=1797264132"></script>
-<script src="js/config.js?v=1797264132"></script>
-<script src="js/table.js?v=1797264132"></script>
-<script src="js/physics.js?v=1797264132"></script>
-<script src="js/assist.js?v=1797264132"></script>
-<script src="js/rules8.js?v=1797264132"></script>
-<script src="js/ai.js?v=1797264132"></script>
-<script src="js/shot.js?v=1797264132"></script>
-<script src="js/camera.js?v=1797264132"></script>
-<script src="js/render.js?v=1797264132"></script>
-<script src="js/audio.js?v=1797264132"></script>
-<script src="js/lessons.js?v=1797264132"></script>
-<script src="js/ui.js?v=1797264132"></script>
-<script src="js/main.js?v=1797264132"></script>
+<script src="js/util.js?v=1797266818"></script>
+<script src="js/config.js?v=1797266818"></script>
+<script src="js/table.js?v=1797266818"></script>
+<script src="js/physics.js?v=1797266818"></script>
+<script src="js/assist.js?v=1797266818"></script>
+<script src="js/rules8.js?v=1797266818"></script>
+<script src="js/ai.js?v=1797266818"></script>
+<script src="js/shot.js?v=1797266818"></script>
+<script src="js/camera.js?v=1797266818"></script>
+<script src="js/render.js?v=1797266818"></script>
+<script src="js/audio.js?v=1797266818"></script>
+<script src="js/lessons.js?v=1797266818"></script>
+<script src="js/ui.js?v=1797266818"></script>
+<script src="js/aim.js?v=1797266818"></script>
+<script src="js/main.js?v=1797266818"></script>
 </body>
 </html>

@@ -3,7 +3,7 @@
   const BA = g.BA = g.BA || {};
   const U = BA.Util, T = BA.Table, L = BA.Lessons;
   const UI = BA.UI = {};
-  let app, panelBody, controls, hudTop, hudBottom, toastEl, modalEl, spinCv, spinCtx, powerInput, powerText;
+  let app, panelBody, controls, hudTop, hudBottom, toastEl, modalEl, spinCv, powerInput, powerText;
   let elevInput, elevVal, elevAuto, viewSeg, speedSeg, trailChk, btnReplay;
 
   UI.init = function (a) {
@@ -44,25 +44,24 @@
     // 击球控件
     controls.innerHTML = `
       <div class="spin-row">
-        <canvas id="spin-cv" width="120" height="120" title="点击或拖动选择击球点"></canvas>
+        <canvas id="spin-cv" width="360" height="360" title="点击或拖动选择白球击球点"></canvas>
         <div class="spin-side">
-          <div class="spin-name" id="spin-name">中杆</div>
+          <div class="spin-heading"><b id="spin-name">中杆</b><button id="expand-spin">放大打点 ⤢</button></div>
           <div class="spin-presets">
-            <button data-preset="0,0">中</button><button data-preset="0,0.8">高</button><button data-preset="0,-0.8">低</button>
-            <button data-preset="0.8,0">右塞</button><button data-preset="-0.8,0">左塞</button>
-            <button data-preset="0.6,0.6">高右</button><button data-preset="-0.6,0.6">高左</button>
-            <button data-preset="0.6,-0.6">低右</button><button data-preset="-0.6,-0.6">低左</button>
+            <button data-preset="-0.6,0.6">高左</button><button data-preset="0,0.8">高杆</button><button data-preset="0.6,0.6">高右</button>
+            <button data-preset="-0.8,0">左塞</button><button data-preset="0,0">中杆</button><button data-preset="0.8,0">右塞</button>
+            <button data-preset="-0.6,-0.6">低左</button><button data-preset="0,-0.8">低杆</button><button data-preset="0.6,-0.6">低右</button>
           </div>
         </div>
       </div>
       <div class="power-row">
         <div class="power-label"><span>力度</span><b id="power-val">35%</b><span class="muted" id="power-dist"></span></div>
-        <input type="range" id="power" min="5" max="100" step="1" value="35">
+        <input type="range" aria-label="力度" id="power" min="5" max="100" step="1" value="35">
       </div>
       <div class="elev-row" title="白球贴库时球杆要抬高杆尾才能越过库边。自动 = 刚好越过库边；关掉自动可以自己调高。">
         <span>杆尾抬高</span>
         <label class="elev-auto"><input type="checkbox" id="elev-auto"> 自动</label>
-        <input type="range" id="elev" min="0" max="50" step="1" value="0">
+        <input type="range" aria-label="杆尾抬高" id="elev" min="0" max="50" step="1" value="0">
         <b id="elev-val">0°</b>
       </div>
       <div class="shoot-row">
@@ -70,7 +69,7 @@
         <button class="btn" id="btn-replay" title="用 0.25 倍速重放上一杆的白球轨迹">🔁 慢放回放 <kbd>V</kbd></button>
       </div>`;
     spinCv = document.getElementById('spin-cv');
-    spinCtx = spinCv.getContext('2d');
+
     powerInput = document.getElementById('power');
     powerText = document.getElementById('power-val');
     elevInput = document.getElementById('elev');
@@ -84,30 +83,46 @@
       const [a, bb] = b.dataset.preset.split(',').map(Number);
       app.setSpin(a, bb);
     }));
-    const pickSpin = e => {
-      const r = spinCv.getBoundingClientRect();
-      // 和画布上的虚线圈对齐，按 CSS 缩放前的像素计算。
-      let a = ((e.clientX - r.left) / r.width * 120 - 60) / 26;
-      let b = (60 - (e.clientY - r.top) / r.height * 120) / 26;
-      const l = Math.hypot(a, b);
-      if (l > 1) { a /= l; b /= l; }
-      app.setSpin(a, b);
-    };
-    let dragging = false;
-    spinCv.addEventListener('mousedown', e => { dragging = true; pickSpin(e); e.preventDefault(); });
-    window.addEventListener('mousemove', e => { if (dragging) pickSpin(e); });
-    window.addEventListener('mouseup', () => { dragging = false; });
-    spinCv.addEventListener('touchstart', e => { pickSpin(e.touches[0]); e.preventDefault(); }, { passive: false });
-    spinCv.addEventListener('touchmove', e => { pickSpin(e.touches[0]); e.preventDefault(); }, { passive: false });
+    bindSpin(spinCv);
+    document.getElementById('expand-spin').addEventListener('click', () => {
+      if (app.state !== 'aim') return;
+      UI.modal(`<div class="spin-editor">
+        <h2>白球打点</h2>
+        <p class="muted">在虚线圈内拖动红点，上高杆，下低杆。</p>
+        <canvas id="spin-large" width="840" height="840"></canvas>
+        <div id="spin-position"></div>
+        <div class="btn-row"><button class="btn" id="center-spin">回到中心</button>
+        <button class="btn primary" data-act="close-modal">完成</button></div></div>`);
+      bindSpin(document.getElementById('spin-large'));
+      document.getElementById('center-spin').onclick = () => app.setSpin(0, 0);
+      UI.drawSpin();
+    });
     powerInput.addEventListener('input', () => app.setPower(+powerInput.value));
     document.getElementById('btn-shoot').addEventListener('click', () => app.action('shoot'));
     UI.drawSpin();
   };
 
   // ---------------------------------------------------------------- 击球点
-  UI.drawSpin = function (spin) {
-    const s = spin || (app && app.aim.spin) || { a: 0, b: 0 };
-    const c = spinCtx, w = 120, r = 52, cx = 60, cy = 60;
+  const spinRadius = 56;
+  function bindSpin(canvas) {
+    const pick = e => {
+      const rect = canvas.getBoundingClientRect();
+      if (!rect.width || !rect.height || app.state !== 'aim') return;
+      const a = ((e.clientX - rect.left) / rect.width * 120 - 60) / (spinRadius / 2);
+      const b = (60 - (e.clientY - rect.top) / rect.height * 120) / (spinRadius / 2);
+      const len = Math.max(1, Math.hypot(a, b));
+      app.setSpin(a / len, b / len);
+    };
+    canvas.onpointerdown = e => {
+      if (!e.isPrimary || e.button !== 0) return;
+      canvas.setPointerCapture(e.pointerId);
+      pick(e);
+    };
+    canvas.onpointermove = e => { if (canvas.hasPointerCapture(e.pointerId)) pick(e); };
+  }
+  function paintSpin(canvas, s) {
+    const c = canvas.getContext('2d'), w = 120, r = spinRadius, cx = 60, cy = 60;
+    c.setTransform(canvas.width/w, 0, 0, canvas.height/w, 0, 0);
     c.clearRect(0, 0, w, w);
     // 球体
     const g = c.createRadialGradient(cx - 18, cy - 20, 6, cx, cy, r);
@@ -127,24 +142,31 @@
     const px = cx + s.a * r * 0.5, py = cy - s.b * r * 0.5;
     c.beginPath(); c.arc(px, py, 6, 0, Math.PI * 2); c.fillStyle = '#d62828'; c.fill();
     c.strokeStyle = '#fff'; c.lineWidth = 1.5; c.stroke();
-    // 文字：上=高杆 下=低杆
-    c.fillStyle = 'rgba(0,0,0,0.45)'; c.font = '10px sans-serif'; c.textAlign = 'center';
-    c.fillText('高杆', cx, cy - r * 0.72); c.fillText('低杆', cx, cy + r * 0.78);
-    c.textAlign = 'left'; c.fillText('右塞', cx + r * 0.6, cy + 3);
-    c.textAlign = 'right'; c.fillText('左塞', cx - r * 0.6, cy + 3);
-    const name = document.getElementById('spin-name');
-    if (name) name.textContent = L.spinName(s);
+    c.beginPath(); c.arc(px, py, 1.5, 0, Math.PI * 2); c.fillStyle = '#fff'; c.fill();
+  }
+  UI.drawSpin = function (s = app.aim.spin) {
+    paintSpin(spinCv, s);
+    document.getElementById('spin-name').textContent = L.spinName(s);
+    controls.querySelectorAll('[data-preset]').forEach(btn => {
+      const [a, b] = btn.dataset.preset.split(',').map(Number);
+      btn.setAttribute('aria-pressed', a === s.a && b === s.b);
+    });
+    const large = document.getElementById('spin-large');
+    if (large) {
+      paintSpin(large, s);
+      const disp = (v, l, r) => v ? (v < 0 ? l : r) + Math.round(Math.abs(v)*100) + '%' : '';
+      document.getElementById('spin-position').textContent = [L.spinName(s), disp(s.a,'左','右'), disp(s.b,'下','上')].filter(Boolean).join(' · ');
+    }
   };
 
   UI.updateControls = function () {
     if (!app) return;
     const show = app.state === 'aim' && !app.demoActive && !app.isAiTurn();
     controls.classList.toggle('hidden', !show);
+    document.getElementById('stage').toggleAttribute('data-play', app.lesson.index >= 0 || !!app.rules);
     if (!show) return;
     if (+powerInput.value !== Math.round(app.aim.power)) powerInput.value = Math.round(app.aim.power);
     powerText.textContent = Math.round(app.aim.power) + '%';
-    const t = app.travelEstimate();
-    document.getElementById('power-dist').textContent = t ? `白球约滚 ${t.len.toFixed(2)}${t.hit ? '+ 米（会碰库）' : ' 米'}` : '';
     document.getElementById('btn-shoot').disabled = app.state !== 'aim';
     UI.updateElev();
   };
@@ -216,7 +238,7 @@
     const fb = app.lesson.feedback;
     const collapsed = app.lesson.theoryCollapsed;
     let html = `<div class="panel-head"><button class="link" data-act="lesson-list">← 返回课程</button>
-      <h2>${i + 1}. ${ls.title}</h2><p class="muted">${ls.subtitle}</p></div>`;
+      <h2>${i + 1}. ${ls.title}</h2><button class="mini-theory" data-act="toggle-theory">${collapsed ? "看原理" : "收起"}</button><p class="muted">${ls.subtitle}</p></div>`;
     if (fb) {
       html += `<div role="status" class="feedback ${fb.ok ? 'ok' : 'bad'}">${fb.msgs.map(U.esc).join('<br>')}
         ${fb.comparison ? '<div class="comparison">' + U.esc(fb.comparison) + '</div>' : ''}</div>`;
@@ -290,6 +312,7 @@
       hudTop.innerHTML = `<div class="hud-card"><div class="hud-title">${app.mode === 'ai' ? (app.isAiTurn() ? '电脑正在思考…' : '轮到你') : '轮到：' + U.esc(s.current.name)}</div><div class="hud-sub">${U.esc(app.rules.targetHint(app.world))}</div></div>`;
     } else hudTop.innerHTML = `<div class="hud-card"><div class="hud-title">欢迎来到台球学院</div><div class="hud-sub">选一课开始练习，也可以直接开一局黑八。</div></div>`;
     const hints = [];
+    hudBottom.classList.toggle('picking', !!(app.rules && app.rules.opts.callEight && app.rules.onEight(app.world)));
     const touch = window.matchMedia('(pointer: coarse)').matches;
     if (app.replay) hints.push('🔁 慢放回放中（0.25×）');
     else if (app.state === 'place' && !app.isAiTurn()) hints.push(app.placeKitchen ? '在开球线后点击放置白球' : '点击任意空位放置白球（自由球）');
@@ -298,7 +321,7 @@
         hints.push(app.rules.calledPocket ? '8 号球指定' + T.pocket(app.rules.calledPocket).name + '，点袋口可更换' : '请先点选 8 号球的袋口');
       } else if (app.mode === 'lessons' && app.lesson.st.aimLock) hints.push('方向已锁定，调整力度和击球点');
       else if (touch) hints.push('在球台上滑动瞄准，调好力度后点击击球');
-      else hints.push('移动鼠标瞄准', '滚轮 / ← → 微调（Shift 加快）', '↑ ↓ 力度', '空格 击球');
+      else hints.push(app.pinAim ? '方向已固定，单击台面解锁' : '移动瞄准，单击固定', '滚轮 / ← → 微调', '空格 击球');
     }
     else if (app.state === 'idle' && app.mode === 'lessons' && app.lesson.index >= 0 && !app.demoActive) hints.push(app.advance ? '空格 继续' : '空格 重试');
     if (touch && app.state === 'idle') hints.length = 0;

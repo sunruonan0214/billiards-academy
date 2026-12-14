@@ -29,7 +29,7 @@
     const det = ex * dy - ey * dx;
     if (Math.abs(det) > 1e-9) {
       const t = (-(ox - cx) * ey + ex * (oy - cy)) / det;
-      if (t >= 0) {
+      if (t >= 0 && sgn * (dx * nx + dy * ny) < 0) {
         const px = cx + dx * t, py = cy + dy * t;
         const u = ((px - ax) * ex + (py - ay) * ey) / (el * el);
         if (u >= 0 && u <= 1) best = t;
@@ -61,7 +61,11 @@
     for (const s of T.segments) {
       const t = A.raySegment(cx, cy, dx, dy, s, rr);
       if (t != null && (!best || t < best.t)) {
-        best = { type: 'cushion', t, point: { x: cx + dx * t, y: cy + dy * t }, seg: s };
+        const point = { x: cx + dx * t, y: cy + dy * t };
+        const ex = s.bx - s.ax, ey = s.by - s.ay;
+        const u = U.clamp(((point.x - s.ax) * ex + (point.y - s.ay) * ey) / (ex*ex + ey*ey), 0, 1);
+        const n = U.norm(s.ax + u*ex - point.x, s.ay + u*ey - point.y);
+        best = { type: 'cushion', t, point, n, seg: s };
       }
     }
     return best;
@@ -139,7 +143,7 @@
       cuePath: cue0 && cue0.active ? [[cue0.x, cue0.y]] : [],
       objPaths: {}, firstHit: null, contact: null,
       pocketed: [], cuePocketed: false, cushionHits: 0,
-      cueFinal: null, time: 0, maxCueSpeed: 0, stoppedInPocketArea: false
+      cueFinal: null, cueTravel: 0, time: 0, maxCueSpeed: 0, stoppedInPocketArea: false
     };
     if (!cue0 || !cue0.active) return res;
     w.strike(dx, dy, speed, spin, (opts && opts.elev) || 0);
@@ -147,7 +151,9 @@
     let n = 0;
     const maxT = (opts && opts.maxTime) || 12;
     while (!w.allStopped() && w.time < maxT) {
+      const x = cue0.x, y = cue0.y;
       w.step(P.dt);
+      if (cue0.active) res.cueTravel += Math.hypot(cue0.x-x, cue0.y-y);
       n++;
       const c = w.cue();
       res.maxCueSpeed = Math.max(res.maxCueSpeed, c.speed);

@@ -14,6 +14,7 @@
     az: 0,               // 方位角（度）：0 = 从近端长边正中看向球台；正值相机向右绕
     el: 50,              // 俯仰角（度）：越大越接近俯视
     zoom: 1,             // >1 放大
+    panX: 0, panY: 0,    // 相对于画布宽高的偏移
     // —— 下面是由 update() 算出来的 ——
     w: 0, h: 0, s: 1, ox: 0, oy: 0,          // 俯视：比例与原点
     fpx: 1000, cx: 0, cy: 0, dist: 5,        // 立体：焦距(像素)、画面中心、相机距离
@@ -36,7 +37,7 @@
       Cam.s = Math.min(w / tw, h / th) * Cam.zoom;
       Cam.ox = (w - tw * Cam.s) / 2 + m * Cam.s;
       Cam.oy = (h - th * Cam.s) / 2 + m * Cam.s;
-      return Cam;
+      return applyPan();
     }
     const el = Cam.el * DEG, az = Cam.az * DEG;
     const f = Cam.f = { x: -Math.sin(az) * Math.cos(el), y: Math.cos(az) * Math.cos(el), z: -Math.sin(el) };
@@ -59,7 +60,25 @@
     const bb = Cam.bbox();
     Cam.cx += w / 2 - (bb.x0 + bb.x1) / 2;
     Cam.cy += h / 2 - (bb.y0 + bb.y1) / 2 + h * 0.015;     // 略微下移，给底部提示留空间
+    return applyPan();
+  };
+  function applyPan() {
+    const box = Cam.bbox();
+    const dx = Math.max(0, (box.w / Cam.w - 1) / 2 + 0.06);
+    const dy = Math.max(0, (box.h / Cam.h - 1) / 2 + 0.06);
+    Cam.panX = Cam.zoom <= 1 ? 0 : BA.Util.clamp(Cam.panX, -dx, dx);
+    Cam.panY = Cam.zoom <= 1 ? 0 : BA.Util.clamp(Cam.panY, -dy, dy);
+    if (Cam.mode === 'top') { Cam.ox += Cam.panX * Cam.w; Cam.oy += Cam.panY * Cam.h; }
+    else { Cam.cx += Cam.panX * Cam.w; Cam.cy += Cam.panY * Cam.h; }
     return Cam;
+  }
+  // 缩放前后的同一个台面点应当留在两指之间。
+  Cam.zoomAt = function (zoom, from, to = from) {
+    const k = BA.Util.clamp(zoom, 0.6, 5) / Cam.zoom;
+    const cy = Cam.mode === 'top' ? 0.5 : 0.515;
+    Cam.panX += (to.x - from.x) / Cam.w + (1-k) * (from.x / Cam.w - 0.5 - Cam.panX);
+    Cam.panY += (to.y - from.y) / Cam.h + (1-k) * (from.y / Cam.h - cy - Cam.panY);
+    Cam.zoom *= k;
   };
   function setDist(f, D) {
     Cam.dist = D;
@@ -85,13 +104,13 @@
     const d = px * f.x + py * f.y + pz * f.z;
     return { x: Cam.cx + Cam.fpx * (px * r.x + py * r.y + pz * r.z) / d, y: Cam.cy - Cam.fpx * (px * u.x + py * u.y + pz * u.z) / d, d };
   };
-  /** 屏幕坐标 → 台面上的世界坐标（射线与 z=0 平面求交） */
-  Cam.toWorld = function (sx, sy) {
+  /** 摆球取台面高度，瞄准取球心高度。两者在立体视图下投影不同。 */
+  Cam.toWorld = function (sx, sy, z = 0) {
     if (Cam.mode === 'top') return { x: (sx - Cam.ox) / Cam.s, y: T.H - (sy - Cam.oy) / Cam.s };
     const f = Cam.f, r = Cam.r, u = Cam.u, C = Cam.C;
     const ax = (sx - Cam.cx) / Cam.fpx, ay = (Cam.cy - sy) / Cam.fpx;
     const dx = f.x + r.x * ax + u.x * ay, dy = f.y + r.y * ax + u.y * ay, dz = f.z + r.z * ax + u.z * ay;
-    const t = -C.z / dz;
+    const t = (z - C.z) / dz;
     return { x: C.x + dx * t, y: C.y + dy * t };
   };
   /** 某深度处，1 米对应多少像素 */
@@ -110,6 +129,6 @@
   Cam.railH = railH;
   Cam.cushionH = cushionH;
   Cam.margin = margin;
-  Cam.reset = function () { Cam.az = 0; Cam.el = 50; Cam.zoom = 1; };
+  Cam.reset = function () { Cam.az = 0; Cam.el = 50; Cam.zoom = 1; Cam.panX = Cam.panY = 0; };
   Cam.toggle = function () { Cam.mode = Cam.mode === '3d' ? 'top' : '3d'; return Cam.mode; };
 })(typeof window !== 'undefined' ? window : globalThis);

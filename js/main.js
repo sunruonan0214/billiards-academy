@@ -27,7 +27,7 @@
     placeKitchen: false, placePos: null,
     demoActive: false, demoSnapshot: null, demoInfo: null,
     aiTimer: null, pendingTimer: null,
-    log: [], travel: null
+    log: []
   };
 
   const STAGES_TOTAL = () => L.list[app.lesson.index].stages.length;
@@ -69,6 +69,13 @@
 
   // ------------------------------------------------------------ 抬杆与视角
   function aimDir() { return { x: Math.cos(app.aim.angle), y: Math.sin(app.aim.angle) }; }
+  app.aimLocked = () => !!(app.lesson.st?.aimLock || app.state !== 'aim' || app.isAiTurn() || app.demoActive || UI.isModalOpen());
+  app.fineAim = function (degrees) {
+    if (app.aimLocked()) return;
+    app.aim.angle += U.rad(degrees);
+    app.dirty = true;
+    UI.updateElev();
+  };
   /** 贴库 / 近库时，杆尾至少要抬多高（度）才能越过库边 */
   app.minElevation = function (dir) {
     const cue = app.world.cue();
@@ -83,13 +90,11 @@
     app.aim.spin = { a: Math.round(a * 100) / 100, b: Math.round(b * 100) / 100 };
     app.dirty = true;
     UI.drawSpin(app.aim.spin);
-    updateTravel();
     UI.updateControls();
   };
   app.setPower = function (p) {
     app.aim.power = U.clamp(Math.round(p), 5, 100);
     app.dirty = true;
-    updateTravel();
     UI.updateControls();
   };
   app.setElev = function (deg, auto) {
@@ -106,21 +111,14 @@
     app.dirty = true;
     UI.refreshViewbar();
   }
-
-  function updateTravel() {
-    const w = new BA.World({ visual: false });
-    const b = w.addBall(0, 0.6, T.H / 2);
-    w.strike(1, 0, BA.powerToSpeed(app.aim.power), app.aim.spin);
-    let len = 0, n = 0, hit = false;
-    while (!w.allStopped() && n < 480 * 20) {
-      w.step(P.dt); n++;
-      for (const e of w.drainEvents()) if (e.type === 'cushion') hit = true;
-      len += b.speed * P.dt;
-      if (hit) break;
-    }
-    app.travel = { len, hit };
+  function zoomTable(up) {
+    const hit = app.guide?.assist !== 'none' && app.guide?.contact;
+    const focus = hit?.type === 'ball' ? hit.ball : app.world.cue();
+    const point = app.state === 'aim' && focus?.active
+      ? Cam.pt(focus.x, focus.y, T.R) : { x: Cam.w/2, y: Cam.h/2 };
+    Cam.zoomAt(Cam.zoom * (up ? 1.4 : 1/1.4), point);
+    applyCam();
   }
-  app.travelEstimate = function () { return app.travel; };
 
   // ------------------------------------------------------------ 动作分发
   app.action = function (act, d) {
@@ -155,7 +153,7 @@
       case 'ai-level': app.settings.aiLevel = app.settings.aiLevel === 'easy' ? 'hard' : 'easy'; applySettings(); UI.render(); break;
       case 'cam-toggle': Cam.mode = d.view === 'top' ? 'top' : d.view === '3d' ? '3d' : (Cam.mode === '3d' ? 'top' : '3d'); app.settings.viewMode = Cam.mode; saveSettings(); applyCam(); break;
       case 'cam-reset': Cam.reset(); applyCam(); break;
-      case 'cam-zoom': Cam.zoom = U.clamp(Cam.zoom * (+d.k > 0 ? 1.15 : 1 / 1.15), 0.6, 2.4); applyCam(); break;
+      case 'cam-zoom': zoomTable(+d.k > 0); break;
       case 'speed': app.playback = +d.v || 1; app.settings.playback = app.playback; saveSettings(); UI.refreshViewbar(); break;
       case 'trail': app.settings.trail = !app.settings.trail; saveSettings(); UI.refreshViewbar(); break;
     }
@@ -163,6 +161,7 @@
   function updateSoundBtn() { document.getElementById('btn-sound').textContent = app.settings.sound === 'on' ? '🔊' : '🔇'; }
 
   function switchMode(mode) {
+    if (mode === app.mode) return;
     clearTimeout(app.pendingTimer); clearTimeout(app.aiTimer); app.advance = null;
     UI.closeModal();
     app.mode = mode;
@@ -200,6 +199,7 @@
     UI.render(); UI.refreshNav(); UI.updateControls();
   }
   function loadStage(i) {
+    app.pinAim = false;
     applyPocketLevel();
     const les = app.lesson;
     les.st = L.setupStage(les.index, i, app.world, les.starts[i]);
@@ -224,7 +224,7 @@
     app.trail = null; app.lastShot = null; app.replay = false;
     app.state = les.st.ballInHand ? 'place' : 'aim'; app.dirty = true;
     resetLessonRules();
-    UI.drawSpin(app.aim.spin); updateTravel();
+    UI.drawSpin(app.aim.spin);
     UI.render(); UI.refreshNav(); UI.updateControls();
   }
   function resetLessonRules() {
@@ -236,6 +236,7 @@
     } else app.rules = null;
   }
   function resetStage() {
+    app.pinAim = false;
     clearTimeout(app.pendingTimer); app.advance = null;
     const les = app.lesson;
     if (!les.st) return;
@@ -301,7 +302,7 @@
     const placed = st.demo.place ? `先把白球摆在 ${fmtPos(st.demo.place)}，` : '';
     app.lesson.feedback = { ok: true, msgs: [`示范：${placed}${L.spinName(app.demoInfo.spin)}、力度 ${Math.round(app.demoInfo.power)}%。${potted}白球停在 ${fmtPos(r.cueFinal)}。轮到你了。`] };
     app.state = st.ballInHand ? 'place' : 'aim'; app.dirty = true;
-    UI.drawSpin(app.aim.spin); updateTravel();
+    UI.drawSpin(app.aim.spin);
     UI.render(); UI.updateControls();
   }
   const fmtPos = p => p ? `(${p.x.toFixed(2)}m, ${p.y.toFixed(2)}m)` : '袋里';
@@ -384,6 +385,9 @@
   app.logMsg = log;
 
   function startGame() {
+    app.pinAim = false;
+    app.aim = { angle: 0, power: 100, spin: { a: 0, b: 0 } };
+    UI.drawSpin();
     applyPocketLevel();
     UI.closeModal();
     clearTimeout(app.pendingTimer); clearTimeout(app.aiTimer); app.advance = null;
@@ -486,7 +490,7 @@
     log('电脑：' + (plan.desc || '击球'));
     app.aim.angle = Math.atan2(plan.dir.y, plan.dir.x);
     app.aim.power = plan.power; app.aim.spin = { ...plan.spin };
-    UI.drawSpin(app.aim.spin); updateTravel();
+    UI.drawSpin(app.aim.spin);
     app.trail = null; app.lastShot = null;
     app.strike = { t: -0.9, dir: plan.dir, power: plan.power, spin: plan.spin, elev: cue ? A.minElevation(cue, plan.dir.x, plan.dir.y) : 0 };
     app.state = 'strike'; app.dirty = true;
@@ -497,12 +501,14 @@
   function shoot() {
     if (app.state !== 'aim' || app.demoActive || app.isAiTurn() || UI.isModalOpen()) return;
     if (needPocketPick() && !app.rules.calledPocket) { UI.toast('请先点击袋口，指定 8 号球要进的袋。'); return; }
+    app.pinAim = false;
     const dir = aimDir();
     app.strike = { t: 0, dir, power: app.aim.power, spin: { ...app.aim.spin }, elev: app.elevation(dir) };
     app.state = 'strike';
     UI.updateControls();
   }
   function fire() {
+    if (Cam.zoom > 1) { Cam.zoom = 1; applyCam(); }
     const s = app.strike, cue = app.world.cue(), elev = s.elev || 0;
     app.world.drainEvents();
     if (!app.replay && !app.demoActive) app.lastShot = { before: app.world.snapshot(), dir: { ...s.dir }, power: s.power, spin: { ...s.spin }, elev };
@@ -628,11 +634,10 @@
     const st = app.lesson.st;
     const cue = app.world.cue();
     const aiming = app.state === 'aim' || (app.state === 'strike' && app.strike && app.strike.t < 0);
-    let stopLabel = null, zoneHit = false;
+    let zoneHit = false;
     if (app.mode === 'lessons' && st) {
       const pr = app.guide && app.guide.prediction;
       if (pr && pr.cueFinal) zoneHit = st.zones.some(z => z.type !== 'danger' && L.inZonePub(z, pr.cueFinal));
-      if (zoneHit) stopLabel = '✓ 白球停在目标区';
     }
     let stick = null;
     if (cue && cue.active && app.state === 'aim' && !app.isAiTurn() && !app.demoActive) {
@@ -661,12 +666,14 @@
         return b && b.active ? { x: b.x, y: b.y, color: id === 8 ? 'rgba(255,213,74,0.9)' : 'rgba(255,255,255,0.6)' } : null;
       }).filter(Boolean);
     }
+    const guide = cue && cue.active && aiming ? app.guide : null;
+    BA.AimPanel.update(app, guide, zoneHit);
     Rd.drawScene({
       cloth: clothColor(), world: app.world, sinking: app.sinking, skipCue: app.state === 'place',
       zones: app.mode === 'lessons' && st ? st.zones : null, now, zoneHit,
       kitchen: app.state === 'place' && app.placeKitchen,
       targets, trail,
-      guide: cue && cue.active && aiming && app.guide ? app.guide : null, cue, stopLabel,
+      guide, cue,
       stick, ghost,
       picker: pick ? (app.rules.calledPocket || '') : null
     });
@@ -679,6 +686,9 @@
     if (!BA.canPlaceCue(app.world, w.x, w.y) || (app.placeKitchen && w.x > T.headString)) { UI.toast('这里不能放白球'); return; }
     app.placePos = w;
     app.world.restoreCue(w.x, w.y);
+    const first = app.world.balls.find(b => b.id && b.active);
+    const target = app.rules?.isBreak || app.lesson.st?.kitchen ? T.footSpot : first;
+    if (target) app.aim.angle = Math.atan2(target.y - w.y, target.x - w.x);
     if (app.rules) {
       app.rules.ballInHand = false;
       // 开球：力度默认拉满。35% 开球没有球碰库，必然被判"开球无效"
@@ -691,9 +701,8 @@
   }
   // 鼠标移动 → 瞄准角度（瞄准锁定 / 示范 / 电脑回合时不动）
   function aimAt(sx, sy) {
-    if (app.state !== 'aim' || app.isAiTurn() || app.demoActive) return;
-    if (app.mode === 'lessons' && app.lesson.st && app.lesson.st.aimLock) return;
-    const w = Rd.toWorld(sx, sy), cue = app.world.cue();
+    if (app.aimLocked()) return;
+    const w = Cam.toWorld(sx, sy, T.R), cue = app.world.cue();
     if (cue && U.dist(w.x, w.y, cue.x, cue.y) > T.R * 1.2) {
       app.aim.angle = Math.atan2(w.y - cue.y, w.x - cue.x);
       app.dirty = true;
@@ -704,24 +713,31 @@
   function bindInput() {
     const canvas = document.getElementById('table');
     const pos = e => { const rect = canvas.getBoundingClientRect(); return { x: e.clientX - rect.left, y: e.clientY - rect.top }; };
-    function selectAt(p) {
+    function pocketAt(p) {
+      if (app.state !== 'aim' || !needPocketPick()) return;
+      return T.pockets.find(pocket => {
+        const center = Cam.pt(pocket.cx, pocket.cy, Cam.isFlat() ? 0 : Cam.railH() + 0.01);
+        const radius = Math.max(16, pocket.r * Cam.pxPerM(center.d) * 1.6);
+        return U.dist(p.x, p.y, center.x, center.y) <= radius;
+      });
+    }
+    function selectAt(p, touch = false) {
       S.init(); S.resume();
       if (UI.isModalOpen() || app.isAiTurn()) return;
       app.mouse.sx = p.x; app.mouse.sy = p.y;
       if (app.state === 'place') { tryPlace(); return; }
-      if (app.state !== 'aim' || !needPocketPick()) return;
-      for (const pocket of T.pockets) {
-        const center = Cam.pt(pocket.cx, pocket.cy, Cam.isFlat() ? 0 : Cam.railH() + 0.01);
-        const radius = Math.max(16, pocket.r * Cam.pxPerM(center.d) * 1.6);
-        if (U.dist(p.x, p.y, center.x, center.y) > radius) continue;
+      const pocket = pocketAt(p);
+      if (pocket) {
         app.rules.calledPocket = pocket.id;
         UI.toast('指定袋口：' + pocket.name); UI.render();
-        return;
+      } else if (!touch && !app.aimLocked()) {
+        app.pinAim = !app.pinAim;
+        UI.renderHud();
       }
     }
     canvas.addEventListener('mousemove', e => {
       const p = pos(e); app.mouse.sx = p.x; app.mouse.sy = p.y; app.mouse.inside = true;
-      if (app.orbit) return;
+      if (app.orbit || app.pinAim) return;
       aimAt(p.x, p.y);
     });
     canvas.addEventListener('mouseleave', () => { app.mouse.inside = false; app.placePos = null; });
@@ -743,15 +759,35 @@
     window.addEventListener('mouseup', () => { app.orbit = null; });
     canvas.addEventListener('contextmenu', e => e.preventDefault());
     // 触屏：手指移动瞄准，抬手时若是摆放状态则放置
-    let touchState = null;
+    let touchState = null, pinch = null, initialAngle = 0;
+    function fingers(touches) {
+      const a = pos(touches[0]), b = pos(touches[1]);
+      return { x: (a.x+b.x)/2, y: (a.y+b.y)/2, distance: Math.max(1, U.dist(a.x,a.y,b.x,b.y)) };
+    }
     canvas.addEventListener('touchstart', e => {
-      if (UI.isModalOpen() || e.touches.length !== 1) { touchState = null; return; }
+      if (UI.isModalOpen()) return;
+      if (e.touches.length >= 2) {
+        if (touchState === 'aim' && app.state === 'aim') {
+          app.aim.angle = initialAngle;
+          UI.updateElev();
+          app.dirty = true;
+        }
+        touchState = null; app.mouse.inside = false;
+        pinch = fingers(e.touches);
+        e.preventDefault(); return;
+      }
+      initialAngle = app.aim.angle;
       touchState = app.state;
       const p = pos(e.touches[0]); app.mouse.sx = p.x; app.mouse.sy = p.y; app.mouse.inside = true;
-      aimAt(p.x, p.y);
+      if (!pocketAt(p)) aimAt(p.x, p.y);
       e.preventDefault();
     }, { passive: false });
     canvas.addEventListener('touchmove', e => {
+      if (pinch && e.touches.length >= 2) {
+        const next = fingers(e.touches);
+        Cam.zoomAt(Cam.zoom * next.distance / pinch.distance, pinch, next);
+        pinch = next; applyCam(); e.preventDefault(); return;
+      }
       if (touchState !== app.state) return;
       const p = pos(e.touches[0]); app.mouse.sx = p.x; app.mouse.sy = p.y; app.mouse.inside = true;
       aimAt(p.x, p.y);
@@ -759,24 +795,22 @@
     }, { passive: false });
     canvas.addEventListener('touchend', e => {
       e.preventDefault();
-      if (touchState === app.state && !e.touches.length) selectAt(pos(e.changedTouches[0]));
+      pinch = e.touches.length >= 2 ? fingers(e.touches) : null;
+      if (touchState === app.state && !e.touches.length) selectAt(pos(e.changedTouches[0]), true);
       touchState = null; app.mouse.inside = false;
     }, { passive: false });
-    canvas.addEventListener('touchcancel', () => { touchState = null; app.mouse.inside = false; });
+    canvas.addEventListener('touchcancel', () => { touchState = null; pinch = null; app.mouse.inside = false; });
     canvas.addEventListener('wheel', e => {
       e.preventDefault();
       if (e.ctrlKey || e.metaKey) {          // Ctrl/⌘ + 滚轮：缩放视角
-        Cam.zoom = U.clamp(Cam.zoom * (e.deltaY > 0 ? 1 / 1.1 : 1.1), 0.6, 2.4);
+        Cam.zoomAt(Cam.zoom * (e.deltaY > 0 ? 1 / 1.1 : 1.1), pos(e));
         applyCam(); return;
       }
-      if (app.state !== 'aim' || app.isAiTurn() || app.demoActive) return;
-      if (app.mode === 'lessons' && app.lesson.st && app.lesson.st.aimLock) return;
+      if (app.aimLocked() || e.deltaY === 0) return;
       // 一格滚轮 = 0.02°（Shift 放大 10 倍）。进球的瞄准窗口常常只有零点几度，步长太粗就没法微调；
       // 触控板会连发很多小位移事件，按 deltaY 累计，保证"一格"的量一致
-      const unit = Math.max(Math.abs(e.deltaY) / 100, 0.25) * (e.shiftKey ? 0.2 : 0.02) * Math.PI / 180;
-      app.aim.angle += (e.deltaY > 0 ? -unit : unit);
-      app.dirty = true;
-      if (UI.updateElev) UI.updateElev();
+      const unit = Math.max(Math.abs(e.deltaY) / 100, 0.25) * (e.shiftKey ? 0.2 : 0.02);
+      app.fineAim(e.deltaY > 0 ? -unit : unit);
     }, { passive: false });
     canvas.addEventListener('click', e => {
       if (!e.ctrlKey && !e.metaKey) selectAt(pos(e));
@@ -795,7 +829,7 @@
         case 'ArrowLeft': case 'ArrowRight':
           if (onSlider || aimLocked) break;
           e.preventDefault();
-          if (app.state === 'aim' && !app.isAiTurn()) { app.aim.angle += (e.key === 'ArrowLeft' ? 1 : -1) * (e.shiftKey ? 0.5 : 0.05) * Math.PI / 180; app.dirty = true; if (UI.updateElev) UI.updateElev(); }
+          app.fineAim((e.key === 'ArrowLeft' ? 1 : -1) * (e.shiftKey ? 0.5 : 0.05));
           break;
         case 'ArrowUp': case 'ArrowDown':
           if (onSlider) break;
@@ -816,6 +850,7 @@
     loadSettings();
     Rd.init(document.getElementById('table'));
     UI.init(app);
+    BA.AimPanel.init(app);
     bindInput();
     updateSoundBtn();
     app.mode = 'lessons';
