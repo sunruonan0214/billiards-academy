@@ -35,8 +35,10 @@
     const cs = getComputedStyle(wrap);
     cw = Math.max(1, wrap.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
     ch = Math.max(1, wrap.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom));
-    canvas.width = Math.round(cw * dpr);
-    canvas.height = Math.round(ch * dpr);
+    // 手机地址栏收起、旋转时会连续收到 resize，重复赋值会清空正在显示的画面。
+    const w = Math.round(cw * dpr), h = Math.round(ch * dpr);
+    if (canvas.width !== w) canvas.width = w;
+    if (canvas.height !== h) canvas.height = h;
     canvas.style.width = cw + 'px';
     canvas.style.height = ch + 'px';
     Cam.update(cw, ch);
@@ -512,6 +514,13 @@
     const butt = { x: tip.x - axis.x * len, y: tip.y - axis.y * len, z: tip.z - axis.z * len };
     return { tip, butt, contact, axis };
   }
+  // 用绘制球杆的同一组端点做触控命中测试，兼容旋转视角和抬杆。
+  Rd.stickAxis = function (cue, dir, spin, elev) {
+    const { contact, butt } = cuePoints(cue, dir, 0, spin, elev);
+    const start = pt(contact.x, contact.y, contact.z), end = pt(butt.x, butt.y, butt.z);
+    const dx = end.x - start.x, dy = end.y - start.y, length = Math.hypot(dx,dy);
+    return length > 1 ? { start, length, x: dx/length, y: dy/length } : null;
+  };
   function drawCueShadow(cp) {
     const a = pt(cp.tip.x, cp.tip.y, 0.002), b = pt(cp.butt.x, cp.butt.y, 0.002);
     const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy) || 1, nx = -dy / L, ny = dx / L;
@@ -692,7 +701,7 @@
     if (o.kitchen) drawKitchen();
     for (const t of o.targets || []) groundRing(t.x, t.y, T.R * 1.55, t.color, 1.6, [4, 3], 0.004);
     drawZones(o.zones, o.now);
-    if (o.trail && !o.guide?.prediction) drawTrail(o.trail);
+    if (o.trail && !(o.guide && o.guide.prediction)) drawTrail(o.trail);
     if (o.guide && o.cue) drawGuide(o.cue, o.guide, o);
     const cp = o.stick ? cuePoints(o.stick.cue, o.stick.dir, o.stick.pull, o.stick.spin, o.stick.elev) : null;
     if (cp) drawCueShadow(cp);

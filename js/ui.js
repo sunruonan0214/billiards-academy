@@ -46,7 +46,7 @@
       <div class="spin-row">
         <canvas id="spin-cv" width="360" height="360" title="点击或拖动选择白球击球点"></canvas>
         <div class="spin-side">
-          <div class="spin-heading"><b id="spin-name">中杆</b><button id="expand-spin">放大打点 ⤢</button></div>
+          <div class="spin-heading"><b id="spin-name">中杆</b><button id="expand-spin"><span>选杆法 / </span>放大打点 ⤢</button></div>
           <div class="spin-presets">
             <button data-preset="-0.6,0.6">高左</button><button data-preset="0,0.8">高杆</button><button data-preset="0.6,0.6">高右</button>
             <button data-preset="-0.8,0">左塞</button><button data-preset="0,0">中杆</button><button data-preset="0.8,0">右塞</button>
@@ -79,20 +79,29 @@
     elevAuto.addEventListener('change', () => app.setElev(app.elev.deg, elevAuto.checked));
     elevInput.addEventListener('input', () => app.setElev(+elevInput.value, false));
     btnReplay.addEventListener('click', () => app.action('replay'));
-    controls.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => {
-      const [a, bb] = b.dataset.preset.split(',').map(Number);
-      app.setSpin(a, bb);
-    }));
+    function bindPresets(container) {
+      container.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => {
+        const [a, bb] = b.dataset.preset.split(',').map(Number);
+        app.setSpin(a, bb);
+      }));
+    }
+    bindPresets(controls);
     bindSpin(spinCv);
     document.getElementById('expand-spin').addEventListener('click', () => {
       if (app.state !== 'aim') return;
       UI.modal(`<div class="spin-editor">
         <h2>白球打点</h2>
-        <p class="muted">在虚线圈内拖动红点，上高杆，下低杆。</p>
+        <p class="muted">顺着出杆方向看，左塞打左边，右塞打右边。上高杆，下低杆。</p>
         <canvas id="spin-large" width="840" height="840"></canvas>
         <div id="spin-position"></div>
         <div class="btn-row"><button class="btn" id="center-spin">回到中心</button>
         <button class="btn primary" data-act="close-modal">完成</button></div></div>`);
+      const presets = controls.querySelector('.spin-presets');
+      if (!presets.offsetWidth) {
+        const group = presets.cloneNode(true);
+        document.getElementById('spin-position').after(group);
+        bindPresets(group);
+      }
       bindSpin(document.getElementById('spin-large'));
       document.getElementById('center-spin').onclick = () => app.setSpin(0, 0);
       UI.drawSpin();
@@ -103,6 +112,44 @@
   };
 
   // ---------------------------------------------------------------- 击球点
+  // 直接读取触点。部分内置浏览器不支持指针捕获，不能让它阻断白球打点。
+  UI.bindDrag = function (area, start, move, horizontal = false) {
+    let active = false, origin = null;
+    area.addEventListener('touchstart', e => {
+      active = false;
+      if (e.touches.length !== 1) return;
+      origin = e.touches[0];
+      active = start(origin) !== false;
+      if (active && !horizontal && e.cancelable) e.preventDefault();
+    }, { passive: false });
+    area.addEventListener('touchmove', e => {
+      if (!active || e.touches.length !== 1) return;
+      const finger = e.touches[0];
+      if (horizontal && origin) {
+        const dx = Math.abs(finger.clientX-origin.clientX), dy = Math.abs(finger.clientY-origin.clientY);
+        if (dx < 4 && dy < 4) return;
+        if (dy > dx) { active = false; return; }
+        origin = null;
+      }
+      if (e.cancelable) e.preventDefault();
+      move(finger);
+    }, { passive: false });
+    const end = () => { active = false; origin = null; };
+    area.addEventListener('touchend', end);
+    area.addEventListener('touchcancel', end);
+    area.addEventListener('mousedown', e => {
+      if (e.button || start(e) === false) return;
+      e.preventDefault();
+      const stop = () => {
+        window.removeEventListener('mousemove', move);
+        window.removeEventListener('mouseup', stop);
+        window.removeEventListener('blur', stop);
+      };
+      window.addEventListener('mousemove', move);
+      window.addEventListener('mouseup', stop);
+      window.addEventListener('blur', stop);
+    });
+  };
   const spinRadius = 56;
   function bindSpin(canvas) {
     const pick = e => {
@@ -113,12 +160,7 @@
       const len = Math.max(1, Math.hypot(a, b));
       app.setSpin(a / len, b / len);
     };
-    canvas.onpointerdown = e => {
-      if (!e.isPrimary || e.button !== 0) return;
-      canvas.setPointerCapture(e.pointerId);
-      pick(e);
-    };
-    canvas.onpointermove = e => { if (canvas.hasPointerCapture(e.pointerId)) pick(e); };
+    UI.bindDrag(canvas, pick, pick);
   }
   function paintSpin(canvas, s) {
     const c = canvas.getContext('2d'), w = 120, r = spinRadius, cx = 60, cy = 60;
@@ -147,7 +189,7 @@
   UI.drawSpin = function (s = app.aim.spin) {
     paintSpin(spinCv, s);
     document.getElementById('spin-name').textContent = L.spinName(s);
-    controls.querySelectorAll('[data-preset]').forEach(btn => {
+    document.querySelectorAll('[data-preset]').forEach(btn => {
       const [a, b] = btn.dataset.preset.split(',').map(Number);
       btn.setAttribute('aria-pressed', a === s.a && b === s.b);
     });
@@ -163,7 +205,15 @@
     if (!app) return;
     const show = app.state === 'aim' && !app.demoActive && !app.isAiTurn();
     controls.classList.toggle('hidden', !show);
-    document.getElementById('stage').toggleAttribute('data-play', app.lesson.index >= 0 || !!app.rules);
+    const stage = document.getElementById('stage');
+    stage.toggleAttribute('data-play', app.lesson.index >= 0 || !!app.rules);
+    stage.classList.toggle('interactive', show || (app.state === 'place' && !app.isAiTurn()));
+    document.getElementById('panel').classList.toggle('with-controls', show);
+    const quick = document.getElementById('quick-play');
+    const lobby = app.mode === 'lessons' && app.lesson.index < 0;
+    const place = app.state === 'place' && app.placeKitchen && !app.isAiTurn();
+    quick.classList.toggle('hidden', !lobby && !place);
+    if (lobby || place) quick.textContent = lobby ? '开始第一课 · 滑动瞄准' : '一键摆好白球';
     if (!show) return;
     if (+powerInput.value !== Math.round(app.aim.power)) powerInput.value = Math.round(app.aim.power);
     powerText.textContent = Math.round(app.aim.power) + '%';
@@ -204,7 +254,10 @@
       if (app.lesson.index < 0) panelBody.innerHTML = lessonList();
       else panelBody.innerHTML = lessonDetail();
     } else panelBody.innerHTML = gamePanel();
-    if (changed || newFeedback) panelBody.scrollTop = 0;
+    if (changed || newFeedback) {
+      panelBody.scrollTop = 0;
+      if (changed && window.innerWidth <= 980) window.scrollTo(0, 0);
+    }
     const log = panelBody.querySelector('.log');
     if (log) log.scrollTop = log.scrollHeight;
     UI.renderHud();
@@ -324,7 +377,10 @@
       else hints.push(app.pinAim ? '方向已固定，单击台面解锁' : '移动瞄准，单击固定', '滚轮 / ← → 微调', '空格 击球');
     }
     else if (app.state === 'idle' && app.mode === 'lessons' && app.lesson.index >= 0 && !app.demoActive) hints.push(app.advance ? '空格 继续' : '空格 重试');
-    if (touch && app.state === 'idle') hints.length = 0;
+    if (touch && app.state === 'idle') {
+      hints.length = 0;
+      if (app.mode === 'lessons' && app.lesson.index >= 0) hints.push(app.advance ? '点球台继续' : '点球台再练一次');
+    }
     if (!touch) {
       if (app.canReplay()) hints.push('V 慢放回放');
       if (app.mode === 'lessons' && app.lesson.index >= 0) hints.push('D 示范', 'R 重置');
