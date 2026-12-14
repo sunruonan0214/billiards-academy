@@ -11,7 +11,6 @@
   const U = BA.Util, C = BA.CONFIG, T = BA.Table, Cam = BA.Camera;
   const Rd = BA.Render = {};
   const DEG = Math.PI / 180, TAU = Math.PI * 2;
-  const FONT = '"PingFang SC","Hiragino Sans GB","Microsoft YaHei","Noto Sans CJK SC",sans-serif';
   // 光照方向（世界坐标，指向光源）：近端左上方
   const LIGHT = (() => { const x = -0.3, y = -0.5, z = 0.81, l = Math.hypot(x, y, z); return { x: x / l, y: y / l, z: z / l }; })();
 
@@ -453,11 +452,82 @@
       g.addColorStop(0, `rgba(0,0,0,${0.42 / (1 + lk * 30)})`); g.addColorStop(1, 'rgba(0,0,0,0)');
       return g;
     }, 0.001);
-    surface(ctx,b,s,rad);
+    surface(ctx,b,s,rad,onTable);
     ctx.restore();
   }
+  // 把白底和数字一起印在两个相对的球冠上。每个号码只排版一次。
+  const printSize = 256, printRadius = 0.46, printCos = Math.sqrt(1-printRadius*printRadius);
+  const prints = new Map();
+  function numberPrint(id) {
+    if (prints.has(id)) return prints.get(id);
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = printSize;
+    const ink = cv.getContext('2d'), mid = printSize/2;
+    ink.fillStyle = '#fff';
+    ink.beginPath(); ink.arc(mid, mid, mid-2, 0, TAU); ink.fill();
+    ink.fillStyle = '#0c1320';
+    ink.font = 'bold 184px Arial, sans-serif';
+    ink.textAlign = 'center';
+    const label = String(id), metrics = ink.measureText(label);
+    const underline = id === 6 || id === 9;
+    const baseline = mid + (metrics.actualBoundingBoxAscent - metrics.actualBoundingBoxDescent)/2 - (underline ? 10 : 0);
+    ink.fillText(label, mid, baseline, printSize*0.78);
+    if (underline) ink.fillRect(mid-39,baseline+12,78,11);
+    const pixels = new Uint32Array(ink.getImageData(0,0,printSize,printSize).data.buffer);
+    prints.set(id,pixels);
+    return pixels;
+  }
+
+  // 预存可见半球的深度。主桌用小图，放大镜用全分辨率，静止时复用上次投影。
+  function makeProjection(size) {
+    const depth = new Float32Array(size*size);
+    for (let j=0; j<size; j++) {
+      const y = 1-(2*j+1)/size;
+      for (let i=0; i<size; i++) {
+        const x = (2*i+1)/size-1;
+        depth[j*size+i] = Math.sqrt(Math.max(0,1-x*x-y*y));
+      }
+    }
+    return { size, depth, layers: new Map() };
+  }
+  const onTable = makeProjection(64), closeUp = makeProjection(256);
+  function drawNumber(ctx, id, s, rad, pole, side, axis, projection) {
+    const { size, depth, layers } = projection;
+    let layer = layers.get(id);
+    if (!layer) {
+      const cv = document.createElement('canvas');
+      cv.width = cv.height = size;
+      const pen = cv.getContext('2d'), frame = pen.createImageData(size,size);
+      layer = { cv, pen, frame, pixels: new Uint32Array(frame.data.buffer) };
+      layers.set(id,layer);
+    }
+    const pose = [pole.r,pole.u,pole.c,side.r,side.u,side.c];
+    if (!layer.pose || pose.some((v,i) => v !== layer.pose[i])) {
+      const ink = numberPrint(id), pixels = layer.pixels;
+      const mid = printSize/2, scale = (mid-2)/printRadius;
+      pixels.fill(0);
+      // 从每个可见点反查球面坐标。两个号码可以同时露出一部分，背面自然被遮住。
+      for (let j=0; j<size; j++) {
+        const y = 1-(2*j+1)/size;
+        for (let i=0; i<size; i++) {
+          const p = j*size+i, x = (2*i+1)/size-1, z = depth[p];
+          if (!z) continue;
+          const facing = x*pole.r + y*pole.u + z*pole.c;
+          if (Math.abs(facing) < printCos) continue;
+          const u = (x*side.r + y*side.u + z*side.c) * Math.sign(facing);
+          const v = x*axis.r + y*axis.u + z*axis.c;
+          pixels[p] = ink[Math.floor(mid-v*scale)*printSize + Math.floor(mid+u*scale)];
+        }
+      }
+      layer.pen.putImageData(layer.frame,0,0);
+      layer.pose = pose;
+    }
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(layer.cv,s.x-rad,s.y-rad,2*rad,2*rad);
+  }
+
   // 主桌与特写共用球面坐标系。号码、花色和练习白球的六个红点随物理角速度转动。
-  function surface(ctx, b, s, rad) {
+  function surface(ctx, b, s, rad, projection) {
     const info = b.info, B = ballBasis();
     const comp = (x,y,z) => ({
       r: x*B.r.x+y*B.r.y+z*B.r.z, u: x*B.u.x+y*B.u.y+z*B.u.z,
@@ -490,16 +560,17 @@
         ctx.fillStyle = '#f6f6f2'; ctx.fill(); ctx.restore();
       }
     }
-    if (b.id === 0) {
-      // 三对互相垂直的标记。一个转到背面时，仍有其他标记可追踪。
-      for (const v of [pole,side,axis]) {
-        const k = v.c < 0 ? -1 : 1, facing = Math.abs(v.c);
-        if (facing < 0.05) continue;
-        const size = Math.max(0.95,rad*0.137);
-        ctx.beginPath();
-        ctx.ellipse(s.x+v.r*k*rad,s.y-v.u*k*rad,size*facing,size,Math.atan2(-v.u,v.r),0,TAU);
-        ctx.fillStyle = '#cd1830'; ctx.fill();
-      }
+    // 号码转到边缘时，仍能像看白球红点一样跟着另外两轴的标记看旋转。
+    const cue = b.id === 0;
+    if (!cue) drawNumber(ctx,b.id,s,rad,pole,side,axis,projection);
+    for (const v of cue ? [pole,side,axis] : [side,axis]) {
+      const k = v.c < 0 ? -1 : 1, facing = Math.abs(v.c);
+      if (facing < 0.05) continue;
+      const size = cue ? Math.max(0.95,rad*0.137) : rad*0.105;
+      ctx.beginPath();
+      ctx.ellipse(s.x+v.r*k*rad,s.y-v.u*k*rad,size*facing,size,Math.atan2(-v.u,v.r),0,TAU);
+      ctx.fillStyle = cue ? '#cd1830' : v === axis && info.type === 'stripe' ? info.color : '#f6f6f2';
+      ctx.fill();
     }
     // 光照
     const L = comp(LIGHT.x, LIGHT.y, LIGHT.z), ll = Math.hypot(L.r, L.u) || 1;
@@ -513,26 +584,13 @@
     const spec = ctx.createRadialGradient(hx, hy, 0, hx, hy, rad * 0.2);
     spec.addColorStop(0, 'rgba(255,255,255,0.6)'); spec.addColorStop(1, 'rgba(255,255,255,0)');
     ctx.fillStyle = spec; ctx.fillRect(s.x - rad, s.y - rad, rad * 2, rad * 2);
-    if (b.id !== 0) {
-      // 两面的号牌随球面滚动，接近侧面时交替出现。压缩投影位移，给小屏留足字面。
-      const small = U.clamp((10-rad)/7,0,1);
-      const k = pole.c >= 0 ? 1 : -1;
-      const nr = rad*U.lerp(0.32+0.12*Math.abs(pole.c),0.70,small);
-      const offset = rad*U.lerp(0.65,0.28,small);
-      const x = s.x+k*pole.r*offset, y = s.y-k*pole.u*offset;
-      ctx.beginPath(); ctx.arc(x,y,nr,0,TAU); ctx.fillStyle = '#fff'; ctx.fill();
-      ctx.fillStyle = '#0c1320';
-      ctx.font = '800 ' + nr*1.55 + 'px ' + FONT;
-      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(String(b.id),x,y+nr*0.06,nr*1.75);
-    }
     ctx.restore();
     ctx.beginPath(); ctx.arc(s.x,s.y,rad,0,TAU);
     ctx.strokeStyle = 'rgba(0,0,0,0.3)'; ctx.lineWidth = 0.8; ctx.stroke();
   }
 
   Rd.drawDetail = function (ctx,b,size) {
-    surface(ctx,b,{x:size/2,y:size/2},size*0.47);
+    surface(ctx,b,{x:size/2,y:size/2},size*0.47,closeUp);
   };
 
   // ------------------------------------------------------------ 球杆

@@ -258,10 +258,14 @@ button, .lesson-card { touch-action: manipulation; }
 #motion { display: none; width: 100%; height: 124px; }
 #aim-tools.watching #motion { display: flex; align-items: center; justify-content: center; }
 #aim-tools.watching #impact, #aim-tools.watching .aim-info { display: none; }
-.ball-detail:not([hidden]) { display: flex; align-items: center; justify-content: center; gap: 5%; flex: 1; min-width: 0; height: 100%; }
+/* 固定画布列，切换“待碰撞 / 滑动 → 滚动 / 已入袋”时球心不随文字移动。 */
+.ball-detail:not([hidden]) {
+  display: grid; grid-template-columns: 48% minmax(0, 1fr); align-items: center;
+  gap: 5%; flex: 1; min-width: 0; height: 100%;
+}
 .ball-detail + .ball-detail { border-left: 1px solid #354154; }
-.ball-detail canvas { width: 48%; height: auto; max-width: 108px; filter: drop-shadow(0 4px 4px #0006); }
-.ball-detail:only-child canvas, #cue-detail:has(+ [hidden]) canvas { width: 22%; }
+.ball-detail canvas { width: 100%; height: auto; max-width: 108px; justify-self: end; filter: drop-shadow(0 4px 4px #0006); }
+#cue-detail:has(+ [hidden]) canvas { width: 46%; }
 .ball-detail b, .ball-detail strong, .ball-detail small { display: block; white-space: nowrap; }
 .ball-detail b { font-size: 15px; }
 .ball-detail strong { color: var(--amber); font-size: 14px; margin: 4px 0; }
@@ -274,8 +278,7 @@ button, .lesson-card { touch-action: manipulation; }
   .ball-detail small { font-size: 11px; }
 }
 @media (max-width: 365px), (max-width: 685px) and (orientation: landscape) {
-  .ball-detail:not([hidden]) { gap: 3%; }
-  .ball-detail canvas { width: 43%; }
+  .ball-detail:not([hidden]) { grid-template-columns: 43% minmax(0, 1fr); gap: 3%; }
   .ball-detail strong, .ball-detail small { font-size: 10px; }
 }
 .aim-info { flex: 1; min-width: 0; }
